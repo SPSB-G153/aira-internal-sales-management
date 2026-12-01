@@ -6,7 +6,7 @@ import { BookingFeeUpload } from "@/components/booking-fee-upload";
 import { solicitorForUnit } from "@/lib/unit-solicitor";
 import { canonicalUnitNumber, detailsForUnit, squareFeetToSquareMetres, storeyForUnit } from "@/lib/unit-details";
 import { privateReaderUrl } from "@/lib/private-reader";
-import { findSavedUnitAdministration } from "@/lib/actions/sales";
+import type { SavedUnitAdministration } from "@/lib/actions/sales";
 import { purchaserNameWithoutSalutation, salutationFromPurchaserName } from "@/lib/purchaser-name";
 
 type Extraction={fields:Record<string,string>;warnings:string[];saved_path?:string;cached?:boolean};
@@ -180,7 +180,22 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       if(!response.ok)throw new Error(data.error||data.detail||"The Booking Form could not be read.");
       const unit=canonicalUnitNumber(String(data.fields?.unit_number||""));
       const solicitor=solicitorForUnit(unit);
-      const savedAdministration=await findSavedUnitAdministration(unit);
+      let savedAdministration: SavedUnitAdministration | null = null;
+      let administrationUnavailable = false;
+      if (unit) {
+        try {
+          const query = new URLSearchParams({ unit });
+          const lookup = await fetch("/api/booking/unit-administration?" + query, {
+            cache: "no-store",
+            signal: AbortSignal.timeout(8000),
+          });
+          if (!lookup.ok) throw new Error("Unit administration lookup unavailable");
+          const result: { administration: SavedUnitAdministration | null } = await lookup.json();
+          savedAdministration = result.administration;
+        } catch {
+          administrationUnavailable = true;
+        }
+      }
       const fields={...data.fields,unit_number:unit,solicitor_name:data.fields?.solicitor_name||solicitor,...(savedAdministration||{})};
       // When the POP was read first, retain any purchaser whom the Booking
       // Form handwriting pass missed. This is especially important for a
@@ -214,6 +229,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       if(fields.customer_name_3?.trim()||fields.customer_ic_3?.trim())fields.bumi_status_3=isMalayRace(String(fields.customer_race_3||""))?"yes":"no";
       const unitDetails=detailsForUnit(unit);
       let warnings=[...(Array.isArray(data.warnings)?data.warnings:[])];
+      if (administrationUnavailable) warnings.push("Saved sales personnel and agent details could not be loaded. You can still review the Booking Form.");
       if(String(fields.customer_address||"").trim())warnings=warnings.filter(warning=>!/(?:address field is empty|address is not filled|address.*should be filled)/i.test(warning));
       const approvedStorey=storeyForUnit(unit);
       const extractedStorey=String(fields.storey_number||"").trim();
