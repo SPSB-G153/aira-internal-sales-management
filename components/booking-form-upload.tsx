@@ -131,7 +131,9 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
   const purchaser1ReviewFields=reviewFields.filter(key=>purchaser1Fields.has(key)&&key!=="customer_address");
   const purchaser2ReviewFields=reviewFields.filter(key=>purchaser2Fields.has(key)&&key!=="customer_address_2");
   const purchaser3ReviewFields=reviewFields.filter(key=>purchaser3Fields.has(key)&&key!=="customer_address_3");
-  const otherReviewFields=reviewFields.filter(key=>!purchaser1Fields.has(key)&&!purchaser2Fields.has(key)&&!purchaser3Fields.has(key));
+  const personnelFields = ["salesperson_name", "salesperson_designation", "salesperson_mobile", "salesperson_email"];
+  const hasPersonnel = personnelFields.some(key => Boolean(result?.fields[key]?.trim()));
+  const otherReviewFields=reviewFields.filter(key=>!purchaser1Fields.has(key)&&!purchaser2Fields.has(key)&&!purchaser3Fields.has(key)&&!personnelFields.includes(key));
 
   useEffect(()=>{
     try{
@@ -279,12 +281,18 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         <h2>Review extracted information</h2>
         <p className="subtle">Check the handwriting results and fill in any missing items before saving them to the sale and refreshing the letters.</p>
         {result.saved_path&&<p className="upload-saved-path">Saved locally: <strong>{result.saved_path}</strong></p>}
-        <div className={`upload-review-purchasers ${hasPurchaser3?"has-third":hasPurchaser2?"has-second":""}`}>
+        <div className={`upload-review-purchasers ${hasPurchaser2&&hasPurchaser3?"has-third":hasPurchaser2||hasPurchaser3?"has-second":""}`}>
           <section className="upload-review-person"><div className="purchaser-column-title"><span>01</span><h3>Purchaser 1</h3></div><div className="upload-review-person-fields">{purchaser1ReviewFields.map(key=>reviewField(key,true))}</div></section>
           {hasPurchaser2&&<section className="upload-review-person upload-review-person-secondary"><div className="purchaser-column-title"><span>02</span><h3>Purchaser 2</h3></div><div className="upload-review-person-fields">{purchaser2ReviewFields.map(key=>reviewField(key,true))}</div></section>}
           {hasPurchaser3&&<section className="upload-review-person upload-review-person-secondary"><div className="purchaser-column-title"><span>03</span><h3>Purchaser 3</h3></div><div className="upload-review-person-fields">{purchaser3ReviewFields.map(key=>reviewField(key,true))}</div></section>}
         </div>
         {reviewFields.includes("customer_address")&&<div className="upload-review-fields upload-review-shared-address">{reviewField("customer_address",true)}</div>}
+        {hasPersonnel && <div className="upload-review-purchasers">
+          <section className="upload-review-person">
+            <div className="purchaser-column-title"><span>01</span><h3>Sales Personnel</h3></div>
+            <div className="upload-review-person-fields">{personnelFields.map(key => reviewField(key))}</div>
+          </section>
+        </div>}
         <div className="upload-review-fields">{otherReviewFields.map(key=>reviewField(key))}</div>
         {result.warnings.length>0&&<div className="alert"><strong>Please check:</strong><ul>{result.warnings.map((warning,index)=><li key={index}>{warning}</li>)}</ul></div>}
         <div className="upload-review-actions"><button type="button" className="button secondary" disabled={busy} onClick={()=>setResult(null)}>Cancel</button><button type="button" className="button accent" disabled={busy||entries.length===0} onClick={()=>void apply()}>{documentId?"Save information":"Use these details"}</button></div>

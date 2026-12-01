@@ -77,10 +77,22 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
   const [busySource, setBusySource] = useState<"pop" | "namecard" | null>(null);
   const [reviewSource, setReviewSource] = useState<"POP Form" | "namecard">("POP Form");
   const [result, setResult] = useState<Extraction | null>(null);
+  const [revealedPeople, setRevealedPeople] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [agentDocuments, setAgentDocuments] = useState<{ appointment?: string; fee?: string }>({});
+  const showPerson = (key: string) => Boolean(result?.fields[key]?.trim() || revealedPeople.includes(key));
+  const purchaserKeys = [...purchaserFields];
+  const visiblePurchasers = purchaserKeys.filter((key, index) => index === 0 || showPerson(key));
+  const nextPurchaser = purchaserKeys.find(key => !visiblePurchasers.includes(key));
+  const hasFirstStaff = showPerson("salesperson_name");
+  const hasSecondStaff = showPerson("pop_assisting_member_2");
+
+  function revealPerson(key: string) {
+    setRevealedPeople(current => current.includes(key) ? current : [...current, key]);
+  }
 
   function updateField(key: string, value: string) {
+    if (purchaserFields.has(key) || key === "salesperson_name" || key === "pop_assisting_member_2") revealPerson(key);
     setResult((current) => current ? { ...current, fields: { ...current.fields, [key]: value } } : current);
   }
 
@@ -89,6 +101,7 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
     setBusySource(source);
     if (!mergeIntoPop) {
       setResult(null);
+      setRevealedPeople([]);
       setReviewSource(source === "pop" ? "POP Form" : "namecard");
     }
     setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"} privately on this computer…`);
@@ -220,21 +233,30 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
         <p className="subtle">Check the privately extracted details before adding them to the form. Agency/company is filled only when it is shown.</p>
         {result.saved_path && <p className="upload-saved-path">Saved locally with this unit&apos;s booking documents.</p>}
         {message && <p className="upload-message" role="status">{message}</p>}
-        {reviewSource === "POP Form" && <div className="upload-review-purchasers has-third">
-          {["customer_name","customer_name_2","customer_name_3"].map((key,index)=><section key={key} className="upload-review-person"><div className="purchaser-column-title"><span>{String(index+1).padStart(2,"0")}</span><h3>Purchaser {index+1}</h3></div><label><span>Full name</span><input value={result.fields[key]||""} placeholder="Not found — enter manually" onChange={(event)=>updateField(key,event.target.value)}/></label></section>)}
-        </div>}
+        {reviewSource === "POP Form" && <>
+          <div className={"upload-review-purchasers " + (visiblePurchasers.length === 3 ? "has-third" : visiblePurchasers.length === 2 ? "has-second" : "")}>
+            {visiblePurchasers.map(key => {
+              const number = purchaserKeys.indexOf(key) + 1;
+              return <section key={key} className="upload-review-person">
+                <div className="purchaser-column-title"><span>{String(number).padStart(2,"0")}</span><h3>Purchaser {number}</h3></div>
+                <div className="upload-review-person-fields"><label><span>Full name</span><input value={result.fields[key] || ""} placeholder="Enter full name" onChange={event => updateField(key,event.target.value)} /></label></div>
+              </section>;
+            })}
+          </div>
+          {nextPurchaser && <button type="button" className="button secondary compact-button" onClick={() => revealPerson(nextPurchaser)}>Add purchaser</button>}
+        </>}
         <div className="upload-review-fields">
           {(reviewSource === "namecard" ? namecardFields : Object.keys(labels).filter((key) => !staffReviewFields.has(key)&&!purchaserFields.has(key))).map((key) => <label key={key}><span>{labels[key]}</span><input value={result.fields[key] || ""} placeholder="Not found — enter manually" onChange={(event) => updateField(key, event.target.value)} /></label>)}
-          {reviewSource === "POP Form" && <>
-            <div className="purchaser-one-column">
-              <div className="purchaser-column-title"><span>01</span><h3>Sales Personnel 1</h3></div>
+          {reviewSource === "POP Form" && <div className={"sales-personnel-grid " + (hasFirstStaff && hasSecondStaff ? "has-second" : "")}>
+            {hasFirstStaff ? <div className="purchaser-one-column">
+              <div className="purchaser-column-title"><span>01</span><h3>{hasSecondStaff ? "Sales Personnel 1" : "Sales Personnel"}</h3></div>
               {[["salesperson_name","Name"],["salesperson_designation","Designation"],["salesperson_mobile","Mobile number"],["salesperson_email","Email"]].map(([key,label])=><label key={key}><span>{label}</span><input value={result.fields[key]||""} placeholder="Not found — enter manually" onChange={(event)=>updateField(key,event.target.value)}/></label>)}
-            </div>
-            {result.fields.pop_assisting_member_2?.trim() && <div className="purchaser-two-column">
+            </div> : <div><button type="button" className="button secondary compact-button" onClick={() => revealPerson("salesperson_name")}>Add sales personnel</button></div>}
+            {hasSecondStaff && <div className="purchaser-two-column">
               <div className="purchaser-column-title"><span>02</span><h3>Sales Personnel 2</h3></div>
               {[["pop_assisting_member_2","Name"],["salesperson_2_designation","Designation"],["salesperson_2_mobile","Mobile number"],["salesperson_2_email","Email"]].map(([key,label])=><label key={key}><span>{label}</span><input value={result.fields[key]||""} placeholder="Not found — enter manually" onChange={(event)=>updateField(key,event.target.value)}/></label>)}
             </div>}
-          </>}
+          </div>}
         </div>
         {reviewSource === "POP Form" && <button type="button" className="button secondary compact-upload-button" disabled={busy} onClick={() => namecardInput.current?.click()}>
           {busySource === "namecard" ? "Reading agent namecard…" : "Add agent namecard"}

@@ -61,6 +61,7 @@ h3 { margin:0; font-size:16px; }
 .form-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px; margin-top:18px; }
 .recorded-field-value { min-height:46px; padding:12px 14px; border:1px solid var(--line); border-radius:12px; background:rgba(255,255,255,.025); color:var(--text); line-height:1.45; overflow-wrap:anywhere; }
 .purchaser-particulars-grid { align-items:start; }
+.purchaser-particulars-grid > .purchaser-one-column.full { grid-column:1/-1; }
 .purchaser-one-column,.purchaser-two-column { display:grid; gap:16px; min-width:0; padding:22px; border:1px solid var(--line); border-radius:18px; background:rgba(255,255,255,.018); }
 .purchaser-two-column { background:rgba(226,185,62,.035); }
 .sales-personnel-grid { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1fr); gap:18px; align-items:start; }

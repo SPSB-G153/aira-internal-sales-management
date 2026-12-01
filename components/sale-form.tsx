@@ -361,7 +361,7 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
             </div>
             <p className="subtle">This selects the correct supporting-document requirements for the booking and acceptance letters.</p>
           </div>
-          <div className="purchaser-one-column">
+          <div className={"purchaser-one-column" + (!hasSecond && !(purchaserType === "individual" && hasThird) ? " full" : "")}>
           <div className="purchaser-column-title"><span>01</span><h3>{purchaserType === "company" ? "Company purchaser" : "Purchaser 1"}</h3></div>
           {purchaserType === "individual" && <>
           <Select
@@ -399,10 +399,10 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
           <Field name="customer_email" label="Email" type="email" defaultValue={v("customer_email")} error={state.fieldErrors?.customer_email} />
           <Field name="customer_address" label="Correspondence address" wide defaultValue={v("customer_address")} />
           </div>
-          <div className="purchaser-two-column">
+          {hasSecond ? <div className="purchaser-two-column">
           <div className="purchaser-column-title"><span>02</span><h3>{purchaserType === "company" ? "Authorised director 2" : "Purchaser 2"}</h3></div>
           {purchaserType === "company" && <CompanyDirectorUpload onUseFields={applyDirectorFields} />}
-          {hasSecond ? <>
+          <>
             {purchaserType === "company" ? <>
             <input type="hidden" name="contact_person_2" value={companyDirector2.name} readOnly />
             <input type="hidden" name="customer_occupation_2" value={companyDirector2.designation} readOnly />
@@ -434,12 +434,12 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
               <button type="button" className="button secondary compact-button" onClick={() => setSecondOpen(true)}>{purchaserType === "company" ? "Edit authorised director" : "Edit purchaser 2"}</button>
               <p className="subtle">{purchaserType === "company" ? "The company remains the purchaser." : "View or edit the remaining purchaser 2 information."}</p>
             </div>
-          </> : <div className="field">
-            <label>{purchaserType === "company" ? "Company authorisation" : "Joint purchase"}</label>
+          </>
+          </div> : <div className="field full">
+            {purchaserType === "company" && <CompanyDirectorUpload onUseFields={applyDirectorFields} />}
             <button type="button" className="button secondary compact-button" onClick={() => setSecondOpen(true)}>{purchaserType === "company" ? "Add authorised director" : "Add purchaser 2"}</button>
             <p className="subtle">{purchaserType === "company" ? "Add another authorised director without creating a second purchaser." : "For spouses or another joint purchaser."}</p>
           </div>}
-          </div>
           {purchaserType === "individual" && hasThird && <div className="purchaser-two-column">
             <div className="purchaser-column-title"><span>03</span><h3>Purchaser 3</h3></div>
             {thirdPurchaserFields.map((name) => <input key={name} type="hidden" name={name} value={String(v(name) || "")} readOnly />)}
@@ -748,7 +748,7 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
           <datalist id="sales-personnel-list">{salesPersonnel.map((person) => <option key={person.email} value={person.name} />)}</datalist>
           <div className={`sales-personnel-grid ${popAdmin.pop_assisting_member_2.trim() ? "has-second" : ""}`}>
           <div className="purchaser-one-column">
-          <div className="purchaser-column-title"><span>01</span><h3>Sales Personnel 1</h3></div>
+          <div className="purchaser-column-title"><span>01</span><h3>{popAdmin.pop_assisting_member_2.trim() ? "Sales Personnel 1" : "Sales Personnel"}</h3></div>
           <Field
             name="salesperson_name"
             label="Name"
