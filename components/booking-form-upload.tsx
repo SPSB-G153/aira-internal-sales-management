@@ -230,11 +230,18 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       const unitDetails=detailsForUnit(unit);
       let warnings=[...(Array.isArray(data.warnings)?data.warnings:[])];
       if (administrationUnavailable) warnings.push("Saved sales personnel and agent details could not be loaded. You can still review the Booking Form.");
-      if(String(fields.customer_address||"").trim())warnings=warnings.filter(warning=>!/(?:address field is empty|address is not filled|address.*should be filled)/i.test(warning));
+      if(String(fields.customer_address||"").trim())warnings=warnings.filter(warning=>!/(?:address field is empty|address is not filled|address.*should be filled|address.*(?:joined|one (?:complete )?line|single line))/i.test(warning));
+      if (!fields.customer_name_3?.trim() && !fields.customer_ic_3?.trim()) {
+        warnings = warnings.filter(warning => !/\b(?:purchaser\s*(?:no\.?\s*)?3|third purchaser|purchaser(?:'s)? row 3)\b/i.test(warning));
+      }
+      if (fields.purchase_price?.trim()) {
+        warnings = warnings.filter(warning => !/purchase price.*(?:blank|not (?:found|verified)|unreadable|could not)/i.test(warning));
+      }
       const approvedStorey=storeyForUnit(unit);
       const extractedStorey=String(fields.storey_number||"").trim();
       if(approvedStorey){
-        if(extractedStorey&&extractedStorey.toUpperCase()!==approvedStorey.toUpperCase())warnings.push(`The written storey (${extractedStorey}) did not match the approved unit record (${approvedStorey}); the approved value is used.`);
+        const normalizeStorey = (value: string) => value.trim().toUpperCase().replace(/^0+(?=\d)/, "");
+        if(extractedStorey&&normalizeStorey(extractedStorey)!==normalizeStorey(approvedStorey))warnings.push(`The written storey (${extractedStorey}) did not match the approved unit record (${approvedStorey}); the approved value is used.`);
         fields.storey_number=approvedStorey;
       }
       if(unitDetails){

@@ -189,13 +189,13 @@ For the Purchaser's Particulars appendix, follow the physical table rows careful
 - When purchaser 1 is a company and the next line in the same purchaser-name cell identifies a director, keep the company as customer_name, set customer_occupation to Company Director and purchaser_type to company. Do not treat the director as purchaser 2.
 - Set purchaser_type to company when the purchaser is a registered entity (including names ending in Sdn. Bhd., S/B, Berhad, Ltd., LLP or similar); otherwise set it to individual.
 - Populate purchaser 2 fields only when the second purchaser row in section A or B contains an actual purchaser name or identity number. A second contact-person row by itself is not a second purchaser.
-- Join all handwritten lines under Correspondence Address into one complete address.
+- Copy the complete Correspondence Address, preserving handwritten line breaks where clear. Address line layout does not need a warning.
 - Read crossed or circled Yes/No Bumi status only when the intended choice is clear.
 
 The Property Details table maps Parcel No. to unit_number, Storey No. to storey_number, Type to unit_type, the left Area value to floor_area_sqm, the right Area value to floor_area, Purchase Price to purchase_price, and Car Parking Bay to car_parking_bay. Convert values such as RM 10,000,000 to 10000000 and 5,943 square feet to 5943. Use DD/MM/YYYY for clear dates. Return purchase price and areas as digits and decimals only, without RM, commas or units. Return an empty string for every blank or unreadable field. If values appear entered in the wrong labelled boxes, keep each value under the physical label and add a warning. Add a warning for every uncertain reading. Do not extract signatures.
 
 If the Booking Form states an external agent, agency, realty company or introducer, extract the agency/company into agent_company and any printed agent contact details into agent_name, agent_designation, agent_mobile, agent_email and agent_address. Extract the internal Selangor Properties team member separately into the salesperson fields. Never use the purchaser as the agent or agency. Return empty agent fields when no external agent is stated. Return only the requested JSON."""
-CACHE_VERSION = "booking-reader-2026-11-25-v18-third-purchaser-timeout-safe"
+CACHE_VERSION = "booking-reader-v19-price-row-and-purchaser-review"
 
 
 @app.middleware("http")
@@ -365,6 +365,15 @@ def appendix_purchaser_section(page):
     rect = page.rect
     clip = fitz.Rect(rect.x0, rect.y0 + rect.height * 0.27, rect.x1, rect.y0 + rect.height * 0.96)
     return page_png(page, clip, zoom=2.0)
+
+
+def appendix_price_section(page):
+    rect = page.rect
+    # The standard appendix places the Purchase Price row between Area and Parking.
+    # Keep narrow margins around the row and retain the printed label and RM.
+    clip = fitz.Rect(rect.x0, rect.y0 + rect.height * 0.217,
+                     rect.x1, rect.y0 + rect.height * 0.258)
+    return page_png(page, clip, zoom=3.0)
 
 
 def pop_admin_section(page):
@@ -1213,7 +1222,9 @@ async def extract(file: UploadFile = File(...)):
         # appendix. The appendix supplies TIN, nationality, sex and race while
         # the cover supplies the matching identity number.
         third_required = ("customer_name_3", "customer_ic_3")
-        if any(not fields.get(key, "").strip() for key in third_required):
+        if any(fields.get(key, "").strip() for key in third_required) and not all(
+            fields.get(key, "").strip() for key in third_required
+        ):
             third_payload = {
                 "model": os.getenv("BOOKING_OCR_MODEL", "qwen2.5vl:3b"),
                 "messages": [{
@@ -1252,7 +1263,11 @@ async def extract(file: UploadFile = File(...)):
         # page-5 Purchaser's Particulars table. Read that table independently
         # whenever the broad form pass misses a TIN; do not infer these values
         # from the cover page or identity number.
-        tin_keys = ("customer_tin", "customer_tin_2", "customer_tin_3")
+        populated_rows = [
+            suffix for suffix in ("", "_2", "_3")
+            if not suffix or any(fields.get(key + suffix, "").strip() for key in ("customer_name", "customer_ic"))
+        ]
+        tin_keys = ("customer_tin" + suffix for suffix in populated_rows)
         if any(not fields.get(key, "").strip() for key in tin_keys):
             particulars_payload = {
                 "model": os.getenv("BOOKING_OCR_MODEL", "qwen2.5vl:3b"),
@@ -1288,7 +1303,6 @@ async def extract(file: UploadFile = File(...)):
         # Verify only the actual Purchase Price row. A blank box must remain
         # blank; it must never inherit a previous sale or a model guess.
         if pdf.page_count >= 5:
-            broad_price = fields.get("purchase_price", "")
             price_payload = {
                 "model": os.getenv("BOOKING_OCR_MODEL", "qwen2.5vl:3b"),
                 "messages": [{
@@ -1305,32 +1319,28 @@ async def extract(file: UploadFile = File(...)):
                         "calculate, copy a prior example, or use printed text. When filled, return "
                         "digits only without RM or commas. Return only the requested JSON."
                     ),
-                    "images": [appendix_property_section(pdf[appendix_index])],
+                    "images": [appendix_price_section(pdf[appendix_index])],
                 }],
                 "format": PRICE_SCHEMA,
                 "stream": False,
                 "keep_alive": "30m",
                 "options": {"temperature": 0, "num_ctx": 3072, "num_predict": 100},
             }
-            try:
-                price_result = requests.post(
-                    "http://127.0.0.1:11434/api/chat", json=price_payload, timeout=300
-                )
-            except requests.RequestException:
-                price_result = None
             verified_price = ""
-            if price_result is not None and price_result.ok:
+            for price_image in (appendix_price_section, appendix_property_section):
+                price_payload["messages"][0]["images"] = [price_image(pdf[appendix_index])]
                 try:
-                    price_check = json.loads(price_result.json()["message"]["content"])
+                    price_check = structured_model_response(price_payload, timeout=180)
                     if price_check.get("is_filled") is True:
-                        verified_price = re.sub(
-                            r"[^0-9.]", "", str(price_check.get("purchase_price", "") or "")
-                        )
-                except (KeyError, TypeError, ValueError):
-                    verified_price = ""
+                        amount = re.sub(r"(?i)^RM\s*", "", str(price_check.get("purchase_price") or "").strip()).replace(",", "")
+                        if re.fullmatch(r"\d+(?:\.\d{1,2})?", amount) and float(amount) > 0:
+                            verified_price = amount
+                            break
+                except (KeyError, TypeError, ValueError, RuntimeError, requests.RequestException):
+                    continue
             fields["purchase_price"] = verified_price
-            if broad_price and not verified_price:
-                warnings.append("Purchase Price was left blank because no value was verified in its labelled box.")
+            if not verified_price:
+                warnings.append("Please check the Purchase Price on the Booking Form and enter it if the reader missed it.")
         if pdf.page_count >= 5 and fields.get("purchaser_type", "").strip().lower() == "company":
             director_payload = {
                 "model": os.getenv("BOOKING_OCR_MODEL", "qwen2.5vl:3b"),
