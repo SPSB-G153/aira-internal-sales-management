@@ -12,6 +12,9 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
   const params = await searchParams;
   const needsPaymentFilter = params.status === "confirmed" || params.status === "pending_payment";
   const results = await getSales(params.q, needsPaymentFilter ? undefined : params.status);
+  const lastEdited = (sale: (typeof results)[number]) =>
+    Date.parse(sale.updated_at ?? sale.created_at);
+  results.sort((a, b) => lastEdited(b) - lastEdited(a) || Date.parse(b.created_at) - Date.parse(a.created_at));
   const sales = params.status === "confirmed"
     ? results.filter((sale) => (sale.status === "confirmed" || sale.status === "spa_signed") && hasRecordedBookingPayment(sale))
     : params.status === "pending_payment"

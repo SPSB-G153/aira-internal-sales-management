@@ -46,7 +46,7 @@ export interface Sale {
   original_title_requested_at:string|null; original_title_released_at:string|null; mot_registration_submitted_at:string|null; mot_registered_at:string|null;
   vacant_possession_delivered_at:string|null;
   pop_proposal_note:string|null; pop_conditions_note:string|null; pop_recommendation_note:string|null; pop_feasibility_note:string|null; pop_comments_note:string|null;
-  status:SaleStatus; created_at:string;
+  status:SaleStatus; created_at:string; updated_at?:string|null;
 }
 export interface SaleDocument { id:string; team_id:string; user_id:string|null; sale_id:string; document_type:DocumentType; content:Record<string,unknown>; status:DocumentStatus; generated_at:string|null; created_at:string; }
 export const documentNames:Record<DocumentType,string>={pre_booking_form:"Prospect Offer Proposal Form",booking_form:"Aira Booking Form",acceptance_letter:"Notice of Acceptance",agency_appointment_letter:"Agency Appointment Letter",agent_commission_letter:"Agent's Fee Arrangement",rebate_letter:"Rebate Letter",inventory_confirmation_letter:"Confirmation of Inventories",spa_signing_checklist:"SPA Signing Checklist",ccd_transmittal_letter:"Internal Transmittal to CCD",hovp_letter:"HOVP Letter"};
