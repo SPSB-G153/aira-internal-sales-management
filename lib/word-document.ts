@@ -460,6 +460,12 @@ async function createApprovedAgencyAppointmentWord(content:Record<string,unknown
   const documentFile=zip.file("word/document.xml");
   if(!documentFile)throw new Error("Approved agency appointment template is missing document.xml");
   let xml=await documentFile.async("string");
+  // Each optional address line has its own template paragraph. Omit empty
+  // slots while keeping the template's actual spacer before the greeting.
+  xml = xml.replace(/<w:p\b[^>]*>(?:(?!<\/w:p>)[\s\S])*<\/w:p>/g, paragraph => {
+    const slot = paragraph.match(/<w:t\b[^>]*>(\{\{ADDRESS_[1-4]\}\})<\/w:t>/)?.[1];
+    return slot && !replacements[slot] ? "" : paragraph;
+  });
   for(const [token,value] of Object.entries(replacements))xml=xml.split(token).join(escapeWordXml(value));
   // The approved source template contains the original salesperson contact in
   // several Word runs. Replace only those data values; all source formatting,
