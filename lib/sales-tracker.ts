@@ -1,5 +1,5 @@
 import type { Sale, SaleDocument } from "@/lib/types";
-import { hasRecordedBalanceDeposit, hasRecordedBookingPayment } from "@/lib/sale-state";
+import { hasRecordedBalanceDeposit, hasRecordedBookingPayment, requiresForeignConsent } from "@/lib/sale-state";
 import { purchaserDisplayName } from "@/lib/purchaser-name";
 
 export type TrackerTone = "on-track" | "action" | "pending" | "overdue" | "completed";
@@ -44,6 +44,7 @@ export function trackerRow(sale: Sale, today = malaysiaToday()): TrackerRow {
   if (sale.balance_purchase_price_received_at) return { ...base, currentStage: "Purchase price settled", keyDate: sale.balance_purchase_price_received_at, nextAction: "Upload clearance letter when received", status: "On Track", tone: "on-track" };
   if (sale.spa_signed_at) {
     if (!hasRecordedBalanceDeposit(sale)) return { ...base, currentStage: "SPA signed", keyDate: sale.spa_signed_at, nextAction: "Record 8% balance payment", status: "Action Needed", tone: "action" };
+    if (requiresForeignConsent(sale) && !sale.foreign_consent_received_at) return { ...base, currentStage: "Foreign consent pending", keyDate: sale.balance_deposit_received_at, nextAction: "Record foreign-consent approval", status: "Action Needed", tone: "action" };
     return { ...base, currentStage: "SPA and 10% deposit completed", keyDate: sale.balance_deposit_received_at, nextAction: "Monitor balance settlement", status: "On Track", tone: "on-track" };
   }
   if (sale.spa_signing_scheduled_at) return { ...base, currentStage: "SPA signing scheduled", keyDate: sale.spa_signing_scheduled_at, nextAction: "Record signing and 8% balance", status: isPast(sale.spa_signing_scheduled_at, today) ? "Overdue" : "On Track", tone: isPast(sale.spa_signing_scheduled_at, today) ? "overdue" : "on-track" };

@@ -40,11 +40,11 @@ export function saleDisplayStatus(sale: Sale) {
   if (sale.mot_registered_at) return { label: "MOT Registered", className: "confirmed" };
   if (sale.mot_registration_submitted_at) return { label: "MOT Registration Pending", className: "generated" };
   if (sale.balance_purchase_price_received_at) return { label: "Purchase Price Settled", className: "confirmed" };
-  if (requiresForeignConsent(sale) && !sale.foreign_consent_received_at) return { label: "Foreign Consent Pending", className: "draft" };
   if (sale.spa_developer_executed_at) return { label: "SPA Fully Executed", className: "confirmed" };
   if (sale.spa_sent_to_developer_at) return { label: "Developer Execution Pending", className: "generated" };
   if (sale.spa_signed_at) {
     if (!hasRecordedBalanceDeposit(sale)) return { label: "SPA Signed - 8% Pending", className: "draft" };
+    if (requiresForeignConsent(sale) && !sale.foreign_consent_received_at) return { label: "Foreign Consent Pending", className: "draft" };
     const inventoryIncluded=sale.inventory_payment_not_required||sale.inventory_payment_reference==="Included in selling price";
     if (sale.inventory_required && !inventoryIncluded && !sale.inventory_payment_received_at) return { label: "Inventory Payment Pending", className: "draft" };
     return { label: "10% Completed", className: "confirmed" };
