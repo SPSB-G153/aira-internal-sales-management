@@ -9,7 +9,7 @@ import { canonicalUnitNumber, detailsForUnit, squareFeetToSquareMetres, storeyFo
 import type { DocumentType,Sale } from "@/lib/types";
 import { agencyDetailsForSale, approvedAgentDetailsForUnit, combineAgencyDetails, hasExternalAgent, splitAgencyDetails } from "@/lib/agency-details";
 import { profileForSalesPersonnel } from "@/lib/sales-personnel";
-import { hasRecordedBookingPayment, operationalSaleReference } from "@/lib/sale-state";
+import { hasRecordedBookingPayment, operationalSaleReference, requiresForeignConsent } from "@/lib/sale-state";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
 
 export type FormState={error?:string;fields?:Record<string,string>;fieldErrors?:Record<string,string>};
@@ -345,7 +345,7 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     const inventoryChoice=text(form,"inventory_required");
     const inventoryPaymentNotRequired=text(form,"inventory_payment_arrangement")==="included";
     const inventoryAmount=numeric(form,"inventory_payment_amount");
-    const foreignConsentRequired=text(form,"foreign_consent_required")==="yes";
+    const foreignConsentRequired=requiresForeignConsent(sale);
     const values:Partial<Sale>={
       notice_issued_at:noticeDate,
       spa_signing_due_at:addCalendarDays(noticeDate,14),

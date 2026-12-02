@@ -4,6 +4,16 @@ type PaymentFields = Pick<Sale, "booking_fee" | "sale_date" | "payment_method">;
 
 type ReferenceFields = Pick<Sale, "sale_date" | "unit_number">;
 type BalanceDepositFields = Pick<Sale, "balance_deposit_received_at" | "balance_deposit_payment_method" | "balance_deposit_reference">;
+type ForeignConsentFields = Pick<Sale, "purchaser_type" | "customer_ic" | "customer_ic_2" | "customer_ic_3" | "foreign_consent_required">;
+
+const isMalaysianIc = (value: string | null) => /^\d{6}-?\d{2}-?\d{4}$/.test(String(value || "").replace(/\s/g, ""));
+
+export function requiresForeignConsent(sale: ForeignConsentFields) {
+  if (sale.purchaser_type === "company") return true;
+  const identifiers = [sale.customer_ic, sale.customer_ic_2, sale.customer_ic_3].filter((value): value is string => Boolean(value?.trim()));
+  if (!identifiers.length) return Boolean(sale.foreign_consent_required);
+  return identifiers.some((identifier) => !isMalaysianIc(identifier));
+}
 
 export function operationalSaleReference(sale: ReferenceFields) {
   const date = sale.sale_date?.replace(/[^0-9]/g, "").slice(0, 8);
@@ -30,7 +40,7 @@ export function saleDisplayStatus(sale: Sale) {
   if (sale.mot_registered_at) return { label: "MOT Registered", className: "confirmed" };
   if (sale.mot_registration_submitted_at) return { label: "MOT Registration Pending", className: "generated" };
   if (sale.balance_purchase_price_received_at) return { label: "Purchase Price Settled", className: "confirmed" };
-  if (sale.foreign_consent_required && !sale.foreign_consent_received_at) return { label: "Foreign Consent Pending", className: "draft" };
+  if (requiresForeignConsent(sale) && !sale.foreign_consent_received_at) return { label: "Foreign Consent Pending", className: "draft" };
   if (sale.spa_developer_executed_at) return { label: "SPA Fully Executed", className: "confirmed" };
   if (sale.spa_sent_to_developer_at) return { label: "Developer Execution Pending", className: "generated" };
   if (sale.spa_signed_at) {
