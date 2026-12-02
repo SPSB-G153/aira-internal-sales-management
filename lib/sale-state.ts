@@ -4,12 +4,15 @@ type PaymentFields = Pick<Sale, "booking_fee" | "sale_date" | "payment_method">;
 
 type ReferenceFields = Pick<Sale, "sale_date" | "unit_number">;
 type BalanceDepositFields = Pick<Sale, "balance_deposit_received_at" | "balance_deposit_payment_method" | "balance_deposit_reference">;
-type ForeignConsentFields = Pick<Sale, "purchaser_type" | "customer_ic" | "customer_ic_2" | "customer_ic_3" | "foreign_consent_required">;
+type ForeignConsentFields = Pick<Sale, "purchaser_type" | "customer_name" | "customer_ic" | "customer_ic_2" | "customer_ic_3" | "foreign_consent_required">;
 
 const isMalaysianIc = (value: string | null) => /^\d{6}-?\d{2}-?\d{4}$/.test(String(value || "").replace(/\s/g, ""));
 
 export function requiresForeignConsent(sale: ForeignConsentFields) {
-  if (sale.purchaser_type === "company") return true;
+  if (sale.purchaser_type === "company") {
+    const companyName = sale.customer_name.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+    return !(/\bSDN BHD$/.test(companyName) || /\bBERHAD$/.test(companyName) || /\bBHD$/.test(companyName));
+  }
   const identifiers = [sale.customer_ic, sale.customer_ic_2, sale.customer_ic_3].filter((value): value is string => Boolean(value?.trim()));
   if (!identifiers.length) return Boolean(sale.foreign_consent_required);
   return identifiers.some((identifier) => !isMalaysianIc(identifier));
