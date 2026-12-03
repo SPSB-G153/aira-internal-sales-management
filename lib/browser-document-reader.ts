@@ -97,12 +97,36 @@ function pageFromTsv(text: string, tsv: string | null): OcrPage {
   return{text,width,height,words};
 }
 
+function mergeCroppedWords(page:OcrPage,crop:OcrPage,left:number,top:number){
+  // Tesseract may report crop coordinates either relative to the crop or to
+  // the original image, depending on its browser build. Normalise both forms.
+  const relative=crop.width<page.width*.9||crop.height<page.height*.9;
+  for(const word of crop.words)page.words.push(relative?{...word,x0:word.x0+left,x1:word.x1+left,y0:word.y0+top,y1:word.y1+top}:word);
+}
+
 async function readText(file: File):Promise<OcrDocument> {
-  const images=await imagesFrom(file);const {createWorker,OEM}=await import("tesseract.js");
+  const images=await imagesFrom(file);const {createWorker,OEM,PSM}=await import("tesseract.js");
   // Runs in the browser and caches its small OCR model there. No localhost
   // service, Vercel AI account, or laptop-specific setup is required.
   const worker=await createWorker("eng",OEM.LSTM_ONLY);
-  try { const pages:OcrPage[]=[];for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}return{text:pages.map(page=>page.text).join("\n\n--- PAGE ---\n\n"),pages}; }
+  try {
+    const pages:OcrPage[]=[];
+    for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}
+    const appendixIndex=pages.findIndex(page=>/PURCHASER.?S\s+PARTICULARS/i.test(page.text)&&/TIN\s*NO/i.test(page.text));
+    if(appendixIndex>=0){
+      const page=pages[appendixIndex];const image=images[appendixIndex];
+      await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
+      // Whole-page OCR frequently skips values inside the ruled appendix.
+      // Re-read only its data bands and merge the words back into the same
+      // coordinates so the established cell mapper can populate every field.
+      for(const [x0,x1,y0,y1] of [[.105,.913,.382,.505],[.105,.913,.550,.672],[.105,.913,.704,.770],[.105,.913,.803,.925]]){
+        const left=Math.floor(page.width*x0);const top=Math.floor(page.height*y0);const width=Math.ceil(page.width*(x1-x0));const height=Math.ceil(page.height*(y1-y0));
+        const result=await worker.recognize(image,{rectangle:{left,top,width,height}},{text:true,tsv:true});
+        mergeCroppedWords(page,pageFromTsv(result.data.text,result.data.tsv),left,top);
+      }
+    }
+    return{text:pages.map(page=>page.text).join("\n\n--- PAGE ---\n\n"),pages};
+  }
   finally { await worker.terminate(); }
 }
 
@@ -148,6 +172,17 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     // either word as a selected answer; Bumi status is derived from the race.
     const occupation=cellText(page,.598,.906,bTop,bBottom);if(occupation)f[`customer_occupation${suffix}`]=occupation;
   }
+  const contacts=[
+    {suffix:"",top:.710,bottom:.738},
+    {suffix:"_2",top:.738,bottom:.766},
+  ];
+  for(const {suffix,top,bottom} of contacts){
+    const contact=cellText(page,.112,.303,top,bottom);if(contact)f[`contact_person${suffix}`]=contact;
+    const phone=cellText(page,.303,.598,top,bottom);if(phone)f[`customer_phone${suffix}`]=phone;
+    const email=cellText(page,.742,.906,top,bottom);if(email)f[`customer_email${suffix}`]=email.replace(/\s+/g,"");
+  }
+  const address=cellText(page,.112,.906,.809,.919);
+  if(address)f.customer_address=address;
 }
 
 function parsePop(text:string,f:Record<string,string>){
