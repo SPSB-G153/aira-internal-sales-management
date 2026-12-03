@@ -37,7 +37,8 @@ function purchaserAttribute(value: string, kind: "nationality" | "race" | "sex")
   if(!candidate)return "";
   const printedHeading=/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i;
   if(printedHeading.test(candidate)||/\bas\s+per\s+nric\b/i.test(candidate))return "";
-  if(kind==="nationality"&&(/malay(?:s|z)?i?a?n?/i.test(candidate)||/[mw][a-z]{0,3}ley[a-z]{0,4}(?:ian|ion)/i.test(candidate)))return "Malaysian";
+  const compact=candidate.replace(/[^a-z]/gi,"");
+  if(kind==="nationality"&&(/malay(?:s|z)?i?a?n?/i.test(candidate)||/[mw][a-z]{0,3}ley[a-z]{0,4}(?:ian|ion)/i.test(candidate)||/^mala[a-z]{1,6}ian$/i.test(compact)))return "Malaysian";
   if(kind==="race"&&/(?:chin|cmin|chines|cines|nes)/i.test(candidate))return "Chinese";
   if(kind==="race"&&/malay/i.test(candidate))return "Malay";
   if(kind==="race"&&/indian/i.test(candidate))return "Indian";
@@ -205,11 +206,12 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   // so use that final page as the safe template fallback.
   const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text))||(pages.length>=5?pages[pages.length-1]:undefined);
   if(!page||page.words.length===0)return;
-  const parcel=canonicalUnitNumber(cellText(page,.313,.906,.110,.138));if(parcel)f.unit_number=parcel;
+  const parcelText=cellText(page,.313,.906,.110,.138);const parcel=approvedUnitFromText(parcelText)||canonicalUnitNumber(parcelText);if(parcel)f.unit_number=parcel;
   const storey=cellText(page,.313,.906,.138,.165);if(storey)f.storey_number=storey;
   const unitType=cellText(page,.313,.906,.165,.193);if(unitType)f.unit_type=unitType;
   const areaRow=cellText(page,.313,.906,.193,.220);const areas=[...areaRow.matchAll(/\b([\d,]{2,})\b/g)].map(hit=>hit[1].replace(/,/g,""));
-  if(areas[0])f.floor_area_sqm=areas[0];if(areas[1])f.floor_area=areas[1];
+  if(areas.length===1&&Number(areas[0])>500)f.floor_area=areas[0];
+  else{if(areas[0])f.floor_area_sqm=areas[0];if(areas[1])f.floor_area=areas[1];}
   const price=amount(cellText(page,.313,.906,.220,.248));if(Number(price)>=100000)f.purchase_price=price;
   const parking=cellText(page,.313,.906,.248,.277);if(parking)f.car_parking_bay=parking;
   const suffixes=["","_2","_3"];
@@ -241,9 +243,12 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     if(!f[`customer_sex${suffix}`])f[`customer_sex${suffix}`]=/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"";
   }
   const contactTop=contactHeading+.022;const contactBottom=addressHeading-.018;
-  const contacts=cellRows(page,.10,.303,contactTop,contactBottom);
-  const phones=cellRows(page,.303,.598,contactTop,contactBottom);
-  const emails=cellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,""));
+  const contacts=cellRows(page,.10,.303,contactTop,contactBottom).filter(value=>!/(?:contact|person|name)/i.test(value)).map(value=>{
+    const compact=value.replace(/[^a-z]/gi,"").toLowerCase();const purchaser=(f.customer_name||"").replace(/[^a-z]/gi,"").toLowerCase();
+    return compact.length>=5&&purchaser.includes(compact)?f.customer_name:value;
+  });
+  const phones=cellRows(page,.303,.598,contactTop,contactBottom).map(value=>value.replace(/[oO]/g,"0").replace(/[iIlL]/g,"1").replace(/[^0-9+]/g,"")).filter(value=>value.replace(/\D/g,"").length>=9);
+  const emails=cellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,"")).filter(value=>/@/.test(value));
   [contacts,phones,emails].forEach((values,columnIndex)=>values.slice(0,3).forEach((value,index)=>{
     const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[index];f[key]=value;
   }));
