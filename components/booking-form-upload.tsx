@@ -30,7 +30,7 @@ const withDerivedSalutations=(source:Record<string,string>)=>{
     const nameKey=`customer_name${suffix}`;
     const identityKey=`customer_ic${suffix}`;
     if(isPrintedPurchaserHeading(String(fields[nameKey]||"")))fields[nameKey]="";
-    if(isPrintedPurchaserHeading(String(fields[identityKey]||"")))fields[identityKey]="";
+    if(isPrintedPurchaserHeading(String(fields[identityKey]||""))||/ASABOVE/i.test(String(fields[identityKey]||"").replace(/[^A-Z]/gi,"")))fields[identityKey]="";
     for(const attribute of ["nationality","race"]){
       const key=`customer_${attribute}${suffix}`;
       if(isPrintedAttributeHeading(String(fields[key]||"")))fields[key]="";
@@ -217,6 +217,18 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
           const existing=existingPurchasers?.[key];
           if(existing!==null&&existing!==undefined&&String(existing).trim())fields[key]=String(existing);
         }
+      }
+      // Purchaser names already approved in the POP are authoritative. The
+      // booking appendix is handwritten, so never replace an approved name
+      // with a weaker OCR spelling; still allow additional purchasers that
+      // were not present in the POP.
+      for(const key of ["customer_name","customer_name_2","customer_name_3"]){
+        const approved=existingPurchasers?.[key];
+        if(approved!==null&&approved!==undefined&&String(approved).trim())fields[key]=String(approved);
+      }
+      for(const key of ["customer_email","customer_email_2","customer_email_3"]){
+        const value=String(fields[key]||"").trim();
+        fields[key]=value.replace(/@(gmail|yahoo|hotmail|outlook)com$/i,"@$1.com");
       }
       fields.customer_sex=fullSex(String(fields.customer_sex||""));
       fields.customer_sex_2=fullSex(String(fields.customer_sex_2||""));
