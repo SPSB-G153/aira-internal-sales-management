@@ -28,7 +28,10 @@ function people(value: string) { return value.replace(/\b(?:LOCAL|FOREIGNER|MALA
 
 function approvedUnitFromText(text: string) {
   const labelled = after(text, ["Unit No", "Unit Number", "Unit"]);
-  const source = `${labelled}\n${text.toUpperCase()}`;
+  // Uploaded filenames commonly use underscores, e.g.
+  // Approved POP_B-13-04_Name.pdf. An underscore is a regex "word"
+  // character, so normalise separators before matching the unit.
+  const source = `${labelled}\n${text.toUpperCase()}`.replace(/_/g, " ");
   const candidates = source.matchAll(/\b([AB8])(?:\s*[-–—]\s*|\s+)([0-9OIL]{1,2}A?|G)(?:\s*[-–—]\s*|\s+)([0-9OIL]{1,2}A?)\b/gi);
   for (const candidate of candidates) {
     const tower = candidate[1].toUpperCase() === "8" ? "B" : candidate[1].toUpperCase();
