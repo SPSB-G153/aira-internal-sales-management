@@ -209,14 +209,13 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         }
       }
       const fields={...data.fields,unit_number:unit,solicitor_name:data.fields?.solicitor_name||solicitor,...(savedAdministration||{})} as Record<string,string>;
-      // When the POP was read first, retain any purchaser whom the Booking
-      // Form handwriting pass missed. This is especially important for a
-      // third purchaser whose particulars can appear on the following row.
+      // Saved purchaser details are already verified by the user. Never let a
+      // later handwriting pass replace them with weaker OCR (especially email,
+      // address, identity or contact fields). Blank saved fields can still be
+      // filled by the newly uploaded Booking Form.
       for(const key of [...purchaser1Fields,...purchaser2Fields,...purchaser3Fields]){
-        if(!String(fields[key]||"").trim()){
-          const existing=existingPurchasers?.[key];
-          if(existing!==null&&existing!==undefined&&String(existing).trim())fields[key]=String(existing);
-        }
+        const existing=existingPurchasers?.[key];
+        if(existing!==null&&existing!==undefined&&String(existing).trim())fields[key]=String(existing);
       }
       // Purchaser names already approved in the POP are authoritative. The
       // booking appendix is handwritten, so never replace an approved name
