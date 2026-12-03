@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { privateReaderUrl } from "@/lib/private-reader";
+import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 
 export type BookingFeeFields = Record<string, string>;
 type Extraction = { fields: BookingFeeFields; warnings: string[]; saved_path?: string };
@@ -43,14 +43,7 @@ export function BookingFeeUpload({
     setResult(null);
     setMessage("Reading the booking-fee receipt…");
     try {
-      const body = new FormData();
-      body.set("file", file);
-      body.set("unit_number", unitNumber || "");
-      body.set("expected_fee", expectedFee > 0 ? String(expectedFee) : "");
-      const localUrl = privateReaderUrl();
-      const response = await fetch(`${localUrl}/extract-booking-fee`, { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || data.detail || "The booking-fee receipt could not be read.");
+      const data = await readDocumentInBrowser(file, "extract-booking-fee");
       const readAmount = numeric(data?.fields?.booking_fee);
       if (expectedFee > 0 && (!Number.isFinite(readAmount) || readAmount < expectedFee * 0.1)) {
         data.fields = { ...data.fields, booking_fee: expectedFee.toFixed(2), payment_method: data.fields?.payment_method || "cheque" };

@@ -6,6 +6,7 @@ import { BookingFeeUpload } from "@/components/booking-fee-upload";
 import { solicitorForUnit } from "@/lib/unit-solicitor";
 import { canonicalUnitNumber, detailsForUnit, squareFeetToSquareMetres, storeyForUnit } from "@/lib/unit-details";
 import { privateReaderUrl } from "@/lib/private-reader";
+import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 import type { SavedUnitAdministration } from "@/lib/actions/sales";
 import { purchaserNameWithoutSalutation, salutationFromPurchaserName } from "@/lib/purchaser-name";
 
@@ -173,11 +174,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
   async function extract(file:File){
     setBusy(true);setMessage("Reading the Booking Form… The first read may take a few minutes.");setDisplayValues({});setResult(null);
     try{
-      const body=new FormData();body.set("file",file);
-      const localUrl=privateReaderUrl();
-      const response=await fetch(`${localUrl}/extract`,{method:"POST",body});
-      const data=await response.json();
-      if(!response.ok)throw new Error(data.error||data.detail||"The Booking Form could not be read.");
+      const data=await readDocumentInBrowser(file,"extract");
       const unit=canonicalUnitNumber(String(data.fields?.unit_number||""));
       const solicitor=solicitorForUnit(unit);
       let savedAdministration: SavedUnitAdministration | null = null;
@@ -196,7 +193,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
           administrationUnavailable = true;
         }
       }
-      const fields={...data.fields,unit_number:unit,solicitor_name:data.fields?.solicitor_name||solicitor,...(savedAdministration||{})};
+      const fields={...data.fields,unit_number:unit,solicitor_name:data.fields?.solicitor_name||solicitor,...(savedAdministration||{})} as Record<string,string>;
       // When the POP was read first, retain any purchaser whom the Booking
       // Form handwriting pass missed. This is especially important for a
       // third purchaser whose particulars can appear on the following row.

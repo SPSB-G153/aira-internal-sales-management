@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { findSavedAgentDetails, findSavedSalespersonDetails, savePopAdminDetails, saveUploadedPopDetails } from "@/lib/actions/sales";
-import { privateReaderUrl } from "@/lib/private-reader";
 import { profileForSalesPersonnel } from "@/lib/sales-personnel";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
 import { approvedAgentDetailsForUnit } from "@/lib/agency-details";
+import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 
 export type PopAdminFields = Record<string, string>;
 type Extraction = { fields: PopAdminFields; warnings: string[]; saved_path?: string; cached?: boolean };
@@ -63,7 +63,7 @@ function formatReviewFields(fields: PopAdminFields) {
   return formatted;
 }
 
-export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseFields, showNamecard = true, compact = false }: {
+export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompany: _expectedCompany, onUseFields, showNamecard = true, compact = false }: {
   saleId?: string;
   unitNumber?: string;
   expectedCompany?: string;
@@ -106,18 +106,8 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
     }
     setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"}…`);
     try {
-      const body = new FormData();
-      body.set("file", file);
-      body.set("unit_number", unitNumber || "");
-      if (source === "namecard") {
-        body.set("expected_company", result?.fields.agent_company || expectedCompany || "");
-      }
-      const localUrl = privateReaderUrl();
       const endpoint = source === "pop" ? "extract-pop-admin" : "extract-namecard-admin";
-      const response = await fetch(`${localUrl}/${endpoint}`, { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || data.detail || `The ${source === "pop" ? "POP Form" : "namecard"} could not be read.`);
-      const extracted = data as Extraction;
+      const extracted = await readDocumentInBrowser(file, endpoint) as Extraction;
       if (source === "pop") {
         extracted.fields = formatReviewFields(extracted.fields);
         const staff = profileForSalesPersonnel(extracted.fields.salesperson_name || "");

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { privateReaderUrl } from "@/lib/private-reader";
+import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 
 export type DirectorFields = Record<string, string>;
 
@@ -26,11 +26,7 @@ export function CompanyDirectorUpload({ onUseFields }: { onUseFields: (fields: D
     setBusy(true);
     setMessage("Reading the director document…");
     try {
-      const body = new FormData();
-      body.set("file", file);
-      const response = await fetch(`${privateReaderUrl()}/extract-company-directors`, { method: "POST", body });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || data.detail || "The director document could not be read.");
+      const data = await readDocumentInBrowser(file, "extract-company-directors");
       setFields(data.fields || {});
       setMessage("");
     } catch (error) {
