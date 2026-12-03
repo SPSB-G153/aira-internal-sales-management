@@ -100,7 +100,9 @@ function pageFromTsv(text: string, tsv: string | null): OcrPage {
 function mergeCroppedWords(page:OcrPage,crop:OcrPage,left:number,top:number){
   // Tesseract may report crop coordinates either relative to the crop or to
   // the original image, depending on its browser build. Normalise both forms.
-  const relative=crop.width<page.width*.9||crop.height<page.height*.9;
+  const first=crop.words[0];
+  const alreadyAbsolute=Boolean(first&&first.x0>=left*.75&&first.y0>=top*.75);
+  const relative=!alreadyAbsolute&&(crop.width<page.width*.9||crop.height<page.height*.9);
   for(const word of crop.words)page.words.push(relative?{...word,x0:word.x0+left,x1:word.x1+left,y0:word.y0+top,y1:word.y1+top}:word);
 }
 
