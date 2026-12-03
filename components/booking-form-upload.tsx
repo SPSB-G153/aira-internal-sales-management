@@ -23,9 +23,14 @@ const salutationFromSex=(salutation:string,sex:string)=>{
 };
 const salutations=["","Mr","Ms","Mrs","Dr","Datuk","Dato'","Datin","Tan Sri","Puan Sri"];
 const isPrintedAttributeHeading=(value:string)=>/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i.test(value.trim())||/\bas\s+per\s+nric\b/i.test(value);
+const isPrintedPurchaserHeading=(value:string)=>/^(?:\(?as\s+per\s+nric|of\s+incorporation\)?|nric\s*\/?\s*passport|company\s*registra)/i.test(value.trim());
 const withDerivedSalutations=(source:Record<string,string>)=>{
   const fields={...source};
   for(const suffix of ["","_2","_3"]){
+    const nameKey=`customer_name${suffix}`;
+    const identityKey=`customer_ic${suffix}`;
+    if(isPrintedPurchaserHeading(String(fields[nameKey]||"")))fields[nameKey]="";
+    if(isPrintedPurchaserHeading(String(fields[identityKey]||"")))fields[identityKey]="";
     for(const attribute of ["nationality","race"]){
       const key=`customer_${attribute}${suffix}`;
       if(isPrintedAttributeHeading(String(fields[key]||"")))fields[key]="";
