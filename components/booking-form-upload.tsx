@@ -22,8 +22,18 @@ const salutationFromSex=(salutation:string,sex:string)=>{
   return normalized==="male"?"Mr":normalized==="female"?"Ms":"";
 };
 const salutations=["","Mr","Ms","Mrs","Dr","Datuk","Dato'","Datin","Tan Sri","Puan Sri"];
+const isPrintedAttributeHeading=(value:string)=>/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i.test(value.trim())||/\bas\s+per\s+nric\b/i.test(value);
 const withDerivedSalutations=(source:Record<string,string>)=>{
   const fields={...source};
+  for(const suffix of ["","_2","_3"]){
+    for(const attribute of ["nationality","race"]){
+      const key=`customer_${attribute}${suffix}`;
+      if(isPrintedAttributeHeading(String(fields[key]||"")))fields[key]="";
+    }
+    const sexKey=`customer_sex${suffix}`;
+    const sex=String(fields[sexKey]||"").trim();
+    if(isPrintedAttributeHeading(sex)||! /^(?:m|male|f|female)?$/i.test(sex))fields[sexKey]="";
+  }
   fields.customer_name=purchaserNameWithoutSalutation(fields.customer_name);
   fields.customer_name_2=purchaserNameWithoutSalutation(fields.customer_name_2);
   fields.customer_name_3=purchaserNameWithoutSalutation(fields.customer_name_3);
