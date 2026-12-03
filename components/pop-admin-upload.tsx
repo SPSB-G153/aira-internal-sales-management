@@ -6,6 +6,7 @@ import { profileForSalesPersonnel } from "@/lib/sales-personnel";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
 import { approvedAgentDetailsForUnit } from "@/lib/agency-details";
 import { readDocumentInBrowser } from "@/lib/browser-document-reader";
+import { canonicalUnitNumber, detailsForUnit } from "@/lib/unit-details";
 
 export type PopAdminFields = Record<string, string>;
 type Extraction = { fields: PopAdminFields; warnings: string[]; saved_path?: string; cached?: boolean };
@@ -93,7 +94,18 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
 
   function updateField(key: string, value: string) {
     if (purchaserFields.has(key) || key === "salesperson_name" || key === "pop_assisting_member_2") revealPerson(key);
-    setResult((current) => current ? { ...current, fields: { ...current.fields, [key]: value } } : current);
+    setResult((current) => {
+      if (!current) return current;
+      if (key !== "unit_number") return { ...current, fields: { ...current.fields, [key]: value } };
+      const unit = canonicalUnitNumber(value);
+      const approved = detailsForUnit(unit);
+      return { ...current, fields: {
+        ...current.fields,
+        unit_number: unit,
+        project_name: current.fields.project_name?.trim() || "Aira Residence",
+        ...(approved ? { unit_type: approved.unitType.toUpperCase(), floor_area: String(approved.floorAreaSquareFeet) } : {}),
+      } };
+    });
   }
 
   async function extract(file: File, source: "pop" | "namecard", mergeIntoPop = false) {
@@ -110,6 +122,15 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
       const extracted = await readDocumentInBrowser(file, endpoint) as Extraction;
       if (source === "pop") {
         extracted.fields = formatReviewFields(extracted.fields);
+        extracted.fields.project_name = extracted.fields.project_name?.trim() || "Aira Residence";
+        const canonicalUnit = canonicalUnitNumber(extracted.fields.unit_number || "");
+        const approvedUnit = detailsForUnit(canonicalUnit);
+        if (approvedUnit) extracted.fields = {
+          ...extracted.fields,
+          unit_number: canonicalUnit,
+          unit_type: approvedUnit.unitType.toUpperCase(),
+          floor_area: String(approvedUnit.floorAreaSquareFeet),
+        };
         const staff = profileForSalesPersonnel(extracted.fields.salesperson_name || "");
         if (staff) extracted.fields = {
           ...extracted.fields,
