@@ -1,4 +1,3 @@
-import { generateText } from "ai";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/tenancy";
@@ -46,24 +45,181 @@ const FIELD_SETS: Record<string, string[]> = {
   ],
 };
 
-const OPERATION_GUIDANCE: Record<string, string> = {
-  "extract-pop-admin": `Read the complete Prospect Offer Proposal (POP) form. Extract every purchaser separately, up to three. Purchaser type is only Individual or Company; do not infer Company from the sales channel. Team Member Assisting contains internal sales personnel (usually Felicia Low and/or Madihah Hassan). The AGENT row is the external agent/agency. pop_approval_date is only the handwritten/signed date beside the Director of Property approval signature, never the proposal or upload date. Keep dates as DD/MM/YYYY and monetary values as digits only.`,
-  "extract-namecard-admin": `Read the external agent namecard. Do not substitute a network/brand for the actual agency/company printed on the card. Extract the full address and contact details.`,
-  extract: `Read the complete Booking Form, including later pages/appendices. Extract up to three purchasers separately. Page 5 often contains TIN details. Nationality and race are different: Malaysian is a nationality and Malay is a race. Malay purchasers are Bumiputera. A shared correspondence address may be returned for purchaser 1 only. Extract the labelled purchase price, property/storey/parking details, payment details, internal sales personnel and external agent. Treat storey 03 and 3 as equivalent. Do not invent a purchaser when no name is present.`,
-  "extract-booking-fee": `Read all uploaded cheque(s), bank-transfer receipt(s), or cash receipt(s). Sum only the actual payment amounts, not cheque numbers, dates, account numbers or printed codes. Extract the payment date and cheque/transaction reference. If more than one payment document is present, return the total amount.`,
-  "extract-company-directors": `Read the director identity document or business card and extract up to two authorised directors. Never guess a second director.`,
-};
-
-function cleanJson(text: string) {
-  const unfenced = text.replace(/^\s*```(?:json)?/i, "").replace(/```\s*$/i, "").trim();
-  const start = unfenced.indexOf("{");
-  const end = unfenced.lastIndexOf("}");
-  if (start < 0 || end < start) throw new Error("The hosted reader returned an invalid result.");
-  return JSON.parse(unfenced.slice(start, end + 1)) as Record<string, unknown>;
-}
-
 function safeName(value: string) {
   return value.replace(/[^a-zA-Z0-9._ -]+/g, "-").replace(/\s+/g, " ").trim().slice(0, 140) || "upload";
+}
+
+function cleanValue(value = "") {
+  return value.replace(/^[\s:;|._-]+/, "").replace(/[|]+$/g, "").replace(/\s+/g, " ").trim();
+}
+
+function valueAfter(text: string, labels: string[]) {
+  for (const label of labels) {
+    const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const match = text.match(new RegExp(`${escaped}\\s*[:.-]?\\s*([^\\n\\r]{2,160})`, "i"));
+    if (match) return cleanValue(match[1]);
+  }
+  return "";
+}
+
+function firstMatch(text: string, patterns: RegExp[]) {
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) return cleanValue(match[1] || match[0]);
+  }
+  return "";
+}
+
+function money(value: string) {
+  const match = value.match(/(?:RM\s*)?([0-9][0-9,]*(?:\.\d{1,2})?)/i);
+  return match ? match[1].replace(/,/g, "") : "";
+}
+
+function dateValue(value: string) {
+  const match = value.match(/\b([0-3]?\d)[\s./-]+([01]?\d)[\s./-]+((?:19|20)?\d{2})\b/);
+  if (!match) return "";
+  const year = match[3].length === 2 ? `20${match[3]}` : match[3];
+  return `${match[1].padStart(2, "0")}/${match[2].padStart(2, "0")}/${year}`;
+}
+
+function splitPeople(value: string) {
+  return value
+    .replace(/\b(?:LOCAL|FOREIGNER|MALAYSIAN)\b/gi, "")
+    .split(/\s*(?:&|\band\b|\d+\s*[).:-])\s*/i)
+    .map(cleanValue)
+    .filter(name => name.length > 2);
+}
+
+async function documentText(file: File) {
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const images: Buffer[] = [];
+  if (file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf")) {
+    const { pdf } = await import("pdf-to-img");
+    const doc = await pdf(bytes, { scale: 1.65, format: "png" });
+    try {
+      const pageLimit = Math.min(doc.length, 10);
+      for (let page = 1; page <= pageLimit; page += 1) images.push(await doc.getPage(page));
+    } finally {
+      await doc.destroy();
+    }
+  } else {
+    images.push(bytes);
+  }
+  const { createWorker, OEM } = await import("tesseract.js");
+  const worker = await createWorker("eng", OEM.LSTM_ONLY);
+  try {
+    const pages: string[] = [];
+    for (const image of images) {
+      const result = await worker.recognize(image);
+      pages.push(result.data.text);
+    }
+    return pages.join("\n\n--- PAGE ---\n\n");
+  } finally {
+    await worker.terminate();
+  }
+}
+
+function parsePop(text: string, fields: Record<string, string>) {
+  const purchaserLine = valueAfter(text, ["Purchaser's Name", "Purchasers Name", "Purchaser Name"]);
+  const purchasers = splitPeople(purchaserLine);
+  fields.customer_name = purchasers[0] || "";
+  fields.customer_name_2 = purchasers[1] || "";
+  fields.customer_name_3 = purchasers[2] || "";
+  fields.unit_number = firstMatch(text, [/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i, /\b([AB]-\d{2}-\d{1,2})\b/i]);
+  fields.unit_type = valueAfter(text, ["Unit Type"]);
+  fields.floor_area = money(valueAfter(text, ["Size", "Floor Area"]));
+  fields.purchase_price = money(valueAfter(text, ["SPA Price", "Purchase Price", "Approved Selling Price"]));
+  fields.approved_selling_price = money(valueAfter(text, ["Approved Selling Price"]));
+  fields.additional_revenue = money(valueAfter(text, ["Additional Revenue"]));
+  fields.repeat_buyer_discount = money(valueAfter(text, ["Repeat Buyer Discount", "Repeat-buyer discount"]));
+  fields.rebate_amount = money(valueAfter(text, ["Rebate", "Rebate Amount"]));
+  fields.sale_date = dateValue(valueAfter(text, ["Date", "Proposal Date"]));
+  fields.sale_reference = valueAfter(text, ["Reference", "POP Ref", "Booking Reference"]);
+  const team = valueAfter(text, ["Team Member Assisting"]);
+  const staff = splitPeople(team);
+  fields.salesperson_name = staff[0] || "";
+  fields.pop_assisting_member_2 = staff[1] || "";
+  const agentLine = valueAfter(text, ["AGENT", "Introduction By"]);
+  fields.agent_company = agentLine.replace(/^AGENT\s*/i, "").trim();
+  fields.purchaser_type = /sdn\.?\s*bhd|berhad|enterprise|company/i.test(fields.customer_name) ? "Company" : "Individual";
+  const approvalArea = text.match(/Comments?\s*\/\s*Approval[\s\S]{0,500}/i)?.[0] || "";
+  fields.pop_approval_date = dateValue(approvalArea);
+}
+
+function parseBooking(text: string, fields: Record<string, string>) {
+  const purchaserLine = valueAfter(text, ["Purchaser(s)", "Purchaser Name", "Name of Purchaser"]);
+  const names = splitPeople(purchaserLine);
+  fields.customer_name = names[0] || "";
+  fields.customer_name_2 = names[1] || "";
+  fields.customer_name_3 = names[2] || "";
+  const identityNumbers = [...text.matchAll(/\b(\d{6}-\d{2}-\d{4}|[A-Z]\d{8,13}|[A-Z0-9]{7,14})\b/g)].map(match => match[1]);
+  fields.customer_ic = identityNumbers[0] || "";
+  fields.customer_ic_2 = identityNumbers[1] || "";
+  fields.customer_ic_3 = identityNumbers[2] || "";
+  const tinValues = [...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(match => match[1]);
+  fields.customer_tin = tinValues[0] || "";
+  fields.customer_tin_2 = tinValues[1] || "";
+  fields.customer_tin_3 = tinValues[2] || "";
+  fields.unit_number = firstMatch(text, [/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i, /\b([AB]-\d{2}-\d{1,2})\b/i]);
+  fields.storey_number = valueAfter(text, ["Storey", "Floor"]);
+  fields.unit_type = valueAfter(text, ["Unit Type", "Type"]);
+  fields.floor_area = money(valueAfter(text, ["Floor Area", "Built-up Area", "Size"]));
+  fields.purchase_price = money(valueAfter(text, ["Purchase Price", "Selling Price", "SPA Price"]));
+  fields.car_parking_bay = valueAfter(text, ["Car Parking Bay", "Parking Bay", "Car Park"]);
+  fields.sale_date = dateValue(valueAfter(text, ["Booking Date", "Offer To Purchase Date", "Date"]));
+  fields.customer_address = valueAfter(text, ["Correspondence Address", "Address"]);
+  const nationality = valueAfter(text, ["Nationality"]);
+  fields.customer_nationality = nationality;
+  const race = valueAfter(text, ["Race"]);
+  fields.customer_race = race;
+  if (/malay/i.test(race)) fields.bumi_status = "Yes";
+  fields.customer_phone = firstMatch(text, [/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);
+  fields.customer_email = firstMatch(text, [/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);
+  fields.salesperson_name = valueAfter(text, ["Sales Personnel", "Salesperson", "Sales Consultant"]);
+  fields.agent_company = valueAfter(text, ["Agency", "Agent Company"]);
+  fields.purchaser_type = /sdn\.?\s*bhd|berhad|enterprise|company/i.test(fields.customer_name) ? "Company" : "Individual";
+}
+
+function parsePayment(text: string, fields: Record<string, string>) {
+  const amounts = [...text.matchAll(/\bRM\s*([0-9][0-9,]*(?:[.]\d{1,2})?)/gi)]
+    .map(match => Number(match[1].replace(/,/g, "")))
+    .filter(value => Number.isFinite(value) && value > 0);
+  fields.booking_fee = amounts.length ? Math.max(...amounts).toFixed(2) : "";
+  fields.sale_date = dateValue(valueAfter(text, ["Date", "Tarikh"])) || dateValue(text);
+  fields.payment_method = /cheque|cek|bayar/i.test(text) ? "Cheque" : /transfer|duitnow|ibg/i.test(text) ? "Bank transfer" : "";
+  fields.payment_reference = valueAfter(text, ["Cheque No", "Check No", "Reference No", "Transaction ID"])
+    || firstMatch(text, [/\b(?:cheque|check)\s*(?:no\.?|number)?\s*[:.-]?\s*(\d{4,12})/i]);
+}
+
+function parseNamecard(text: string, fields: Record<string, string>) {
+  fields.agent_email = firstMatch(text, [/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);
+  fields.agent_mobile = firstMatch(text, [/(\+?6?0?1\d[\d -]{7,12})/]);
+  fields.agent_company = valueAfter(text, ["Company", "Agency"]);
+  fields.agent_name = valueAfter(text, ["Name"]);
+  fields.agent_designation = valueAfter(text, ["Designation", "Position"]);
+  fields.agent_address = valueAfter(text, ["Address"]);
+}
+
+function parseDirectors(text: string, fields: Record<string, string>) {
+  const names = [...text.matchAll(/(?:Director|Name)\s*(?:1|2)?\s*[:.-]?\s*([A-Z][A-Z ,.'-]{3,80})/gi)].map(match => cleanValue(match[1]));
+  fields.director_1_name = names[0] || "";
+  fields.director_2_name = names[1] || "";
+  const emails = [...text.matchAll(/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/gi)].map(match => match[1]);
+  fields.director_1_email = emails[0] || "";
+  fields.director_2_email = emails[1] || "";
+  const phones = [...text.matchAll(/(\+?6?0?1\d[\d -]{7,12})/g)].map(match => cleanValue(match[1]));
+  fields.director_1_mobile = phones[0] || "";
+  fields.director_2_mobile = phones[1] || "";
+}
+
+function parseFields(operation: string, text: string, names: string[]) {
+  const fields = Object.fromEntries(names.map(name => [name, ""]));
+  if (operation === "extract-pop-admin") parsePop(text, fields);
+  else if (operation === "extract-namecard-admin") parseNamecard(text, fields);
+  else if (operation === "extract") parseBooking(text, fields);
+  else if (operation === "extract-booking-fee") parsePayment(text, fields);
+  else if (operation === "extract-company-directors") parseDirectors(text, fields);
+  return fields;
 }
 
 async function saveFile(form: FormData) {
@@ -99,36 +255,11 @@ export async function POST(request: Request, context: { params: Promise<{ operat
     if (!(file instanceof File) || !file.size) return NextResponse.json({ detail: "Please select a document." }, { status: 400 });
     if (file.size > 20 * 1024 * 1024) return NextResponse.json({ detail: "This file is larger than 20 MB. Please reduce its size and try again." }, { status: 413 });
 
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const expectedFee = String(form.get("expected_fee") || "").trim();
-    const expectedCompany = String(form.get("expected_company") || "").trim();
-    const requestedUnit = String(form.get("unit_number") || "").trim();
-    const prompt = [
-      "You are a precise Malaysian property-sales document reader.",
-      OPERATION_GUIDANCE[operation],
-      expectedFee ? `The expected booking fee is RM ${expectedFee}; use it only as a cross-check, never copy it if the document shows another actual amount.` : "",
-      expectedCompany ? `Expected agency/company context: ${expectedCompany}.` : "",
-      requestedUnit ? `Expected unit context: ${requestedUnit}.` : "",
-      `Return ONLY one JSON object with exactly this shape: {\"fields\":{${fields.map(name => `\"${name}\":\"\"`).join(",")}},\"warnings\":[]}.`,
-      "Every field value must be a string. Use an empty string when absent. Warnings must be short and only identify genuine uncertainty; do not warn about optional blank purchasers or normal address line breaks.",
-    ].filter(Boolean).join("\n\n");
-
-    const { text } = await generateText({
-      model: "openai/gpt-5.2",
-      messages: [{
-        role: "user",
-        content: [
-          { type: "text", text: prompt },
-          { type: "file", data: bytes, mediaType: file.type || "application/pdf", filename: file.name },
-        ],
-      }],
-      maxOutputTokens: 6000,
-      temperature: 0,
-    });
-    const parsed = cleanJson(text);
-    const rawFields = parsed.fields && typeof parsed.fields === "object" ? parsed.fields as Record<string, unknown> : {};
-    const normalized = Object.fromEntries(fields.map(name => [name, String(rawFields[name] ?? "").trim()]));
-    const warnings = Array.isArray(parsed.warnings) ? parsed.warnings.map(value => String(value)).filter(Boolean) : [];
+    const text = await documentText(file);
+    const normalized = parseFields(operation, text, fields);
+    const warnings = Object.values(normalized).some(Boolean)
+      ? []
+      : ["No labelled details could be read clearly. Please enter the details manually."];
     return NextResponse.json({ fields: normalized, warnings, cached: false });
   } catch (error) {
     const detail = error instanceof Error ? error.message : "The hosted document reader could not complete this upload.";
