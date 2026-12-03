@@ -116,8 +116,16 @@ function cellText(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
 
 function normalizedIdentity(value:string){
   const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION)/.test(compact))return "";
   if(/^\d{12}$/.test(compact))return `${compact.slice(0,6)}-${compact.slice(6,8)}-${compact.slice(8)}`;
   return compact.length>=6?compact:"";
+}
+
+function purchaserNameFromCell(value:string){
+  const candidate=clean(value);
+  if(!candidate)return "";
+  if(/(?:as\s+per|nric|passport|incorporation|purchaser|salutation|tin\s*no|nationality|sex|race)/i.test(candidate))return "";
+  return /[A-Z]{2}/i.test(candidate)?candidate:"";
 }
 
 function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
@@ -128,7 +136,7 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     const suffix=suffixes[index];
     const aTop=.389+index*.0275;const aBottom=aTop+.0275;
     const bTop=.556+index*.0278;const bBottom=bTop+.0278;
-    const name=cellText(page,.112,.303,aTop,aBottom);
+    const name=purchaserNameFromCell(cellText(page,.112,.303,aTop,aBottom));
     if(name)f[`customer_name${suffix}`]=name;
     const salutation=cellText(page,.303,.432,aTop,aBottom);if(salutation)f[`customer_salutation${suffix}`]=salutation;
     const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"");if(tin)f[`customer_tin${suffix}`]=tin;
