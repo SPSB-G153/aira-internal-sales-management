@@ -106,7 +106,12 @@ async function documentText(file: File) {
     images.push(bytes);
   }
   const { createWorker, OEM } = await import("tesseract.js");
-  const worker = await createWorker("eng", OEM.LSTM_ONLY);
+  // Bundle the English model with the deployment. This avoids any runtime
+  // download and keeps document reading independent from third-party billing
+  // or a service running on the user's laptop.
+  // @ts-expect-error The language-data package does not publish TypeScript declarations.
+  const eng = (await import("@tesseract.js-data/eng")).default as { langPath: string; gzip: boolean };
+  const worker = await createWorker("eng", OEM.LSTM_ONLY, { langPath: eng.langPath, gzip: eng.gzip });
   try {
     const pages: string[] = [];
     for (const image of images) {
