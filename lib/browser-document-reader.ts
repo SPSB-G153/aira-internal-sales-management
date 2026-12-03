@@ -3,6 +3,9 @@
 import { canonicalUnitNumber, detailsForUnit } from "@/lib/unit-details";
 
 type ReaderResult = { fields: Record<string, string>; warnings: string[]; cached: boolean };
+type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: number };
+type OcrPage = { text: string; width: number; height: number; words: OcrWord[] };
+type OcrDocument = { text: string; pages: OcrPage[] };
 
 const fieldsByOperation: Record<string, string[]> = {
   "extract-pop-admin": ["customer_name","customer_name_2","customer_name_3","purchaser_type","project_name","unit_number","unit_type","floor_area","purchase_price","approved_selling_price","additional_revenue","repeat_buyer_discount","rebate_amount","sale_date","pop_approval_date","sale_reference","salesperson_name","salesperson_designation","salesperson_mobile","salesperson_email","pop_assisting_member_2","salesperson_2_designation","salesperson_2_mobile","salesperson_2_email","agent_company","agent_address","agent_name","agent_designation","agent_mobile","agent_email"],
@@ -79,13 +82,64 @@ async function imagesFrom(file: File) {
   return images;
 }
 
-async function readText(file: File) {
+function pageFromTsv(text: string, tsv: string | null): OcrPage {
+  let width=0;let height=0;const words:OcrWord[]=[];
+  for(const line of (tsv||"").split(/\r?\n/).slice(1)){
+    const columns=line.split("\t");if(columns.length<12)continue;
+    const level=Number(columns[0]);const left=Number(columns[6]);const top=Number(columns[7]);const wordWidth=Number(columns[8]);const wordHeight=Number(columns[9]);
+    if(level===1){width=wordWidth;height=wordHeight;continue;}
+    if(level!==5)continue;
+    const value=clean(columns.slice(11).join(" "));if(!value)continue;
+    words.push({text:value,x0:left,y0:top,x1:left+wordWidth,y1:top+wordHeight});
+  }
+  if(!width)width=Math.max(1,...words.map(word=>word.x1));
+  if(!height)height=Math.max(1,...words.map(word=>word.y1));
+  return{text,width,height,words};
+}
+
+async function readText(file: File):Promise<OcrDocument> {
   const images=await imagesFrom(file);const {createWorker,OEM}=await import("tesseract.js");
   // Runs in the browser and caches its small OCR model there. No localhost
   // service, Vercel AI account, or laptop-specific setup is required.
   const worker=await createWorker("eng",OEM.LSTM_ONLY);
-  try { const pages:string[]=[];for(const image of images){const result=await worker.recognize(image);pages.push(result.data.text);}return pages.join("\n\n--- PAGE ---\n\n"); }
+  try { const pages:OcrPage[]=[];for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}return{text:pages.map(page=>page.text).join("\n\n--- PAGE ---\n\n"),pages}; }
   finally { await worker.terminate(); }
+}
+
+function cellText(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
+  const words=page.words.filter(word=>{
+    const x=(word.x0+word.x1)/2/page.width;const y=(word.y0+word.y1)/2/page.height;
+    return x>=x0&&x<x1&&y>=y0&&y<y1;
+  }).sort((a,b)=>Math.abs(a.y0-b.y0)>12?a.y0-b.y0:a.x0-b.x0);
+  return clean(words.map(word=>word.text).join(" "));
+}
+
+function normalizedIdentity(value:string){
+  const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
+  if(/^\d{12}$/.test(compact))return `${compact.slice(0,6)}-${compact.slice(6,8)}-${compact.slice(8)}`;
+  return compact.length>=6?compact:"";
+}
+
+function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
+  const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text));
+  if(!page||page.words.length===0)return;
+  const suffixes=["","_2","_3"];
+  for(let index=0;index<suffixes.length;index+=1){
+    const suffix=suffixes[index];
+    const aTop=.389+index*.0275;const aBottom=aTop+.0275;
+    const bTop=.556+index*.0278;const bBottom=bTop+.0278;
+    const name=cellText(page,.112,.303,aTop,aBottom);
+    if(name)f[`customer_name${suffix}`]=name;
+    const salutation=cellText(page,.303,.432,aTop,aBottom);if(salutation)f[`customer_salutation${suffix}`]=salutation;
+    const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"");if(tin)f[`customer_tin${suffix}`]=tin;
+    const nationality=purchaserAttribute(cellText(page,.598,.719,aTop,aBottom),"nationality");if(nationality)f[`customer_nationality${suffix}`]=nationality;
+    const sex=purchaserAttribute(cellText(page,.719,.811,aTop,aBottom),"sex");if(sex)f[`customer_sex${suffix}`]=sex;
+    const race=purchaserAttribute(cellText(page,.811,.906,aTop,aBottom),"race");if(race)f[`customer_race${suffix}`]=race;
+    const identity=normalizedIdentity(cellText(page,.112,.303,bTop,bBottom));if(identity)f[`customer_ic${suffix}`]=identity;
+    // The template itself prints "Yes / No" in every Bumi row. Do not treat
+    // either word as a selected answer; Bumi status is derived from the race.
+    const occupation=cellText(page,.598,.906,bTop,bBottom);if(occupation)f[`customer_occupation${suffix}`]=occupation;
+  }
 }
 
 function parsePop(text:string,f:Record<string,string>){
@@ -99,9 +153,9 @@ function parsePop(text:string,f:Record<string,string>){
   f.purchase_price=amount(after(text,["SPA Price","Purchase Price","Approved Selling Price"]));
   f.approved_selling_price=amount(after(text,["Approved Selling Price"]));f.additional_revenue=amount(after(text,["Additional Revenue"]));f.repeat_buyer_discount=amount(after(text,["Repeat Buyer Discount"]));f.rebate_amount=amount(after(text,["Rebate Amount","Rebate"]));f.sale_date=date(after(text,["Proposal Date","Date"]));f.sale_reference=after(text,["POP Ref","Booking Reference","Reference"]);const staff=people(after(text,["Team Member Assisting"]));f.salesperson_name=staff[0]||"";f.pop_assisting_member_2=staff[1]||"";f.agent_company=after(text,["AGENT","Introduction By"]).replace(/^AGENT\s*/i,"");f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";f.pop_approval_date=date(text.match(/Comments?\s*\/\s*Approval[\s\S]{0,500}/i)?.[0]||"");
 }
-function parseBooking(text:string,f:Record<string,string>){const names=people(after(text,["Purchaser(s)","Purchaser Name","Name of Purchaser"]));f.customer_name=names[0]||"";f.customer_name_2=names[1]||"";f.customer_name_3=names[2]||"";const ids=[...text.matchAll(/\b(\d{6}-\d{2}-\d{4}|[A-Z]\d{8,13})\b/g)].map(x=>x[1]);f.customer_ic=ids[0]||"";f.customer_ic_2=ids[1]||"";f.customer_ic_3=ids[2]||"";const tins=[...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(x=>x[1]);f.customer_tin=tins[0]||"";f.customer_tin_2=tins[1]||"";f.customer_tin_3=tins[2]||"";f.unit_number=match(text,[/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i,/\b([AB]-\d{2}-\d{1,2})\b/i]);f.storey_number=after(text,["Storey","Floor"]);f.unit_type=after(text,["Unit Type","Type"]);f.floor_area=amount(after(text,["Floor Area","Built-up Area","Size"]));f.purchase_price=amount(after(text,["Purchase Price","Selling Price","SPA Price"]));f.car_parking_bay=after(text,["Car Parking Bay","Parking Bay","Car Park"]);f.sale_date=date(after(text,["Booking Date","Offer To Purchase Date","Date"]));f.customer_address=after(text,["Correspondence Address","Address"]);f.customer_nationality=purchaserAttribute(after(text,["Nationality"]),"nationality");f.customer_sex=purchaserAttribute(after(text,["Sex"]),"sex");f.customer_race=purchaserAttribute(after(text,["Race"]),"race");if(/malay/i.test(f.customer_race))f.bumi_status="Yes";f.customer_phone=match(text,[/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);f.customer_email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);f.salesperson_name=after(text,["Sales Personnel","Salesperson","Sales Consultant"]);f.agent_company=after(text,["Agency","Agent Company"]);f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";}
+function parseBooking(text:string,f:Record<string,string>,pages:OcrPage[]){const names=people(after(text,["Purchaser(s)","Purchaser Name","Name of Purchaser"]));f.customer_name=names[0]||"";f.customer_name_2=names[1]||"";f.customer_name_3=names[2]||"";const ids=[...text.matchAll(/\b(\d{6}[\s-]?\d{2}[\s-]?\d{4}|[A-Z]\s*\d{8,13})\b/g)].map(x=>normalizedIdentity(x[1]));f.customer_ic=ids[0]||"";f.customer_ic_2=ids[1]||"";f.customer_ic_3=ids[2]||"";const tins=[...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(x=>x[1]);f.customer_tin=tins[0]||"";f.customer_tin_2=tins[1]||"";f.customer_tin_3=tins[2]||"";f.unit_number=match(text,[/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i,/\b([AB]-\d{2}-\d{1,2})\b/i]);f.storey_number=after(text,["Storey","Floor"]);f.unit_type=after(text,["Unit Type","Type"]);f.floor_area=amount(after(text,["Floor Area","Built-up Area","Size"]));f.purchase_price=amount(after(text,["Purchase Price","Selling Price","SPA Price"]));f.car_parking_bay=after(text,["Car Parking Bay","Parking Bay","Car Park"]);f.sale_date=date(after(text,["Booking Date","Offer To Purchase Date","Date"]));f.customer_address=after(text,["Correspondence Address","Address"]);f.customer_nationality=purchaserAttribute(after(text,["Nationality"]),"nationality");f.customer_sex=purchaserAttribute(after(text,["Sex"]),"sex");f.customer_race=purchaserAttribute(after(text,["Race"]),"race");applyAppendixParticulars(pages,f);if(/malay/i.test(f.customer_race))f.bumi_status="Yes";f.customer_phone=match(text,[/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);f.customer_email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);f.salesperson_name=after(text,["Sales Personnel","Salesperson","Sales Consultant"]);f.agent_company=after(text,["Agency","Agent Company"]);f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";}
 function parseFee(text:string,f:Record<string,string>){const amounts=[...text.matchAll(/\bRM\s*([0-9][0-9,]*(?:[.]\d{1,2})?)/gi)].map(x=>Number(x[1].replace(/,/g,""))).filter(x=>Number.isFinite(x)&&x>0);f.booking_fee=amounts.length?Math.max(...amounts).toFixed(2):"";f.sale_date=date(after(text,["Date","Tarikh"]))||date(text);f.payment_method=/cheque|cek|bayar/i.test(text)?"Cheque":/transfer|duitnow|ibg/i.test(text)?"Bank transfer":"";f.payment_reference=after(text,["Cheque No","Check No","Reference No","Transaction ID"])||match(text,[/\b(?:cheque|check)\s*(?:no\.?|number)?\s*[:.-]?\s*(\d{4,12})/i]);}
 function parseNamecard(text:string,f:Record<string,string>){f.agent_email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);f.agent_mobile=match(text,[/(\+?6?0?1\d[\d -]{7,12})/]);f.agent_company=after(text,["Company","Agency"]);f.agent_name=after(text,["Name"]);f.agent_designation=after(text,["Designation","Position"]);f.agent_address=after(text,["Address"]);}
 function parseDirectors(text:string,f:Record<string,string>){const names=[...text.matchAll(/(?:Director|Name)\s*(?:1|2)?\s*[:.-]?\s*([A-Z][A-Z ,.'-]{3,80})/gi)].map(x=>clean(x[1]));f.director_1_name=names[0]||"";f.director_2_name=names[1]||"";const emails=[...text.matchAll(/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/gi)].map(x=>x[1]);f.director_1_email=emails[0]||"";f.director_2_email=emails[1]||"";const phones=[...text.matchAll(/(\+?6?0?1\d[\d -]{7,12})/g)].map(x=>clean(x[1]));f.director_1_mobile=phones[0]||"";f.director_2_mobile=phones[1]||"";}
 
-export async function readDocumentInBrowser(file:File,operation:string):Promise<ReaderResult>{const names=fieldsByOperation[operation];if(!names)throw new Error("Unsupported document type.");const text=await readText(file);const sourceText=`${file.name}\n${text}`;const fields=Object.fromEntries(names.map(name=>[name,""]));if(operation==="extract-pop-admin")parsePop(sourceText,fields);else if(operation==="extract-namecard-admin")parseNamecard(sourceText,fields);else if(operation==="extract")parseBooking(sourceText,fields);else if(operation==="extract-booking-fee")parseFee(sourceText,fields);else parseDirectors(sourceText,fields);return{fields,warnings:Object.values(fields).some(Boolean)?[]:["No labelled details could be read clearly. Please enter the details manually."],cached:false};}
+export async function readDocumentInBrowser(file:File,operation:string):Promise<ReaderResult>{const names=fieldsByOperation[operation];if(!names)throw new Error("Unsupported document type.");const document=await readText(file);const sourceText=`${file.name}\n${document.text}`;const fields=Object.fromEntries(names.map(name=>[name,""]));if(operation==="extract-pop-admin")parsePop(sourceText,fields);else if(operation==="extract-namecard-admin")parseNamecard(sourceText,fields);else if(operation==="extract")parseBooking(sourceText,fields,document.pages);else if(operation==="extract-booking-fee")parseFee(sourceText,fields);else parseDirectors(sourceText,fields);return{fields,warnings:Object.values(fields).some(Boolean)?[]:["No labelled details could be read clearly. Please enter the details manually."],cached:false};}
