@@ -158,11 +158,37 @@ function cellText(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
   return clean(words.map(word=>word.text).join(" "));
 }
 
+function headingY(page:OcrPage,pattern:RegExp,x0:number,x1:number,y0:number,y1:number){
+  const match=page.words.find(word=>{
+    const x=(word.x0+word.x1)/2/page.width;const y=(word.y0+word.y1)/2/page.height;
+    return x>=x0&&x<x1&&y>=y0&&y<y1&&pattern.test(word.text);
+  });
+  return match?(match.y0+match.y1)/2/page.height:0;
+}
+
+function cellRows(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
+  const words=page.words.filter(word=>{
+    const x=(word.x0+word.x1)/2/page.width;const y=(word.y0+word.y1)/2/page.height;
+    return x>=x0&&x<x1&&y>=y0&&y<y1;
+  }).sort((a,b)=>((a.y0+a.y1)-(b.y0+b.y1))||a.x0-b.x0);
+  const rows:{center:number;words:OcrWord[]}[]=[];
+  for(const word of words){
+    const center=(word.y0+word.y1)/2/page.height;
+    const row=rows.find(candidate=>Math.abs(candidate.center-center)<.013);
+    if(row){row.words.push(word);row.center=(row.center*(row.words.length-1)+center)/row.words.length;}
+    else rows.push({center,words:[word]});
+  }
+  return rows.sort((a,b)=>a.center-b.center).map(row=>clean(row.words.sort((a,b)=>a.x0-b.x0).map(word=>word.text).join(" "))).filter(Boolean);
+}
+
 function normalizedIdentity(value:string){
   const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
   if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION|SAMEAS|ASABOVE)/.test(compact))return "";
   if(/^\d{12}$/.test(compact))return `${compact.slice(0,6)}-${compact.slice(6,8)}-${compact.slice(8)}`;
-  return compact.length>=6?compact:"";
+  // A passport has a short alphabetic prefix followed by digits. Reject
+  // arbitrary OCR fragments so a low or broken NRIC line never creates a
+  // fictitious second purchaser.
+  return /^[A-Z]{1,2}\d{6,12}$/.test(compact)?compact:"";
 }
 
 function purchaserNameFromCell(value:string){
@@ -187,32 +213,41 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   const price=amount(cellText(page,.313,.906,.220,.248));if(Number(price)>=100000)f.purchase_price=price;
   const parking=cellText(page,.313,.906,.248,.277);if(parking)f.car_parking_bay=parking;
   const suffixes=["","_2","_3"];
-  for(let index=0;index<suffixes.length;index+=1){
-    const suffix=suffixes[index];
-    const aTop=.389+index*.0275;const aBottom=aTop+.0275;
-    const bTop=.556+index*.0278;const bBottom=bTop+.0278;
-    const name=purchaserNameFromCell(cellText(page,.112,.303,aTop,aBottom));
-    if(name&&!f[`customer_name${suffix}`])f[`customer_name${suffix}`]=name;
-    const salutation=cellText(page,.303,.432,aTop,aBottom);if(salutation)f[`customer_salutation${suffix}`]=salutation;
-    const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG").replace(/^16(?=\d{11}$)/,"IG");if(tin)f[`customer_tin${suffix}`]=tin;
-    const nationality=purchaserAttribute(cellText(page,.598,.719,aTop,aBottom),"nationality");if(nationality)f[`customer_nationality${suffix}`]=nationality;
-    const sex=purchaserAttribute(cellText(page,.719,.811,aTop,aBottom),"sex")||(/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"");if(sex)f[`customer_sex${suffix}`]=sex;
-    const race=purchaserAttribute(cellText(page,.811,.906,aTop,aBottom),"race");if(race)f[`customer_race${suffix}`]=race;
-    const identity=normalizedIdentity(cellText(page,.112,.303,bTop,bBottom));if(identity)f[`customer_ic${suffix}`]=identity;
-    // The template itself prints "Yes / No" in every Bumi row. Do not treat
-    // either word as a selected answer; Bumi status is derived from the race.
-    const occupation=cellText(page,.598,.906,bTop,bBottom);if(occupation)f[`customer_occupation${suffix}`]=occupation;
-  }
-  const contacts=[
-    {suffix:"",top:.710,bottom:.738},
-    {suffix:"_2",top:.738,bottom:.766},
+  const aHeading=headingY(page,/^Nationality$/i,.55,.78,.25,.45)||.34;
+  const bHeading=headingY(page,/^Registration$/i,.08,.35,.45,.68)||.54;
+  const contactHeading=headingY(page,/^Contact$/i,.07,.28,.62,.80)||.70;
+  const addressHeading=headingY(page,/^Correspondence$/i,.07,.40,.72,.90)||.80;
+  const aTop=aHeading+.025;const aBottom=bHeading-.018;
+  const bTop=bHeading+.012;const bBottom=contactHeading-.018;
+  const columns=[
+    {key:"customer_name",x0:.10,x1:.303,values:cellRows(page,.10,.303,aTop,aBottom).map(purchaserNameFromCell)},
+    {key:"customer_salutation",x0:.303,x1:.432,values:cellRows(page,.303,.432,aTop,aBottom)},
+    {key:"customer_tin",x0:.432,x1:.598,values:cellRows(page,.432,.598,aTop,aBottom).map(value=>value.replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG").replace(/^16(?=\d{11}$)/,"IG"))},
+    {key:"customer_nationality",x0:.598,x1:.719,values:cellRows(page,.598,.719,aTop,aBottom).map(value=>purchaserAttribute(value,"nationality"))},
+    {key:"customer_sex",x0:.719,x1:.811,values:cellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
+    {key:"customer_race",x0:.811,x1:.915,values:cellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
+    {key:"customer_ic",x0:.10,x1:.303,values:cellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
+    {key:"customer_occupation",x0:.598,x1:.915,values:cellRows(page,.598,.915,bTop,bBottom)},
   ];
-  for(const {suffix,top,bottom} of contacts){
-    const contact=cellText(page,.112,.303,top,bottom);if(contact)f[`contact_person${suffix}`]=contact;
-    const phone=cellText(page,.303,.598,top,bottom);if(phone)f[`customer_phone${suffix}`]=phone;
-    const email=cellText(page,.742,.906,top,bottom);if(email)f[`customer_email${suffix}`]=email.replace(/\s+/g,"");
+  for(const column of columns){
+    const values=column.values.filter(Boolean);
+    values.slice(0,3).forEach((value,index)=>{
+      const key=`${column.key}${suffixes[index]}`;
+      if(column.key!=="customer_name"||!f[key])f[key]=value;
+    });
   }
-  const address=cellText(page,.112,.906,.809,.919);
+  for(let index=0;index<suffixes.length;index+=1){
+    const suffix=suffixes[index];const salutation=f[`customer_salutation${suffix}`]||"";
+    if(!f[`customer_sex${suffix}`])f[`customer_sex${suffix}`]=/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"";
+  }
+  const contactTop=contactHeading+.022;const contactBottom=addressHeading-.018;
+  const contacts=cellRows(page,.10,.303,contactTop,contactBottom);
+  const phones=cellRows(page,.303,.598,contactTop,contactBottom);
+  const emails=cellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,""));
+  [contacts,phones,emails].forEach((values,columnIndex)=>values.slice(0,3).forEach((value,index)=>{
+    const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[index];f[key]=value;
+  }));
+  const address=cellText(page,.08,.93,addressHeading+.025,.96);
   if(address)f.customer_address=address;
 }
 
