@@ -170,7 +170,11 @@ function purchaserNameFromCell(value:string){
 }
 
 function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
-  const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text));
+  // The completed booking-form particulars are always on the final page of
+  // the approved five-page template. Handwriting can make the printed heading
+  // unreadable even though the table cells were captured by the detail pass,
+  // so use that final page as the safe template fallback.
+  const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text))||(pages.length>=5?pages[pages.length-1]:undefined);
   if(!page||page.words.length===0)return;
   const parcel=canonicalUnitNumber(cellText(page,.313,.906,.110,.138));if(parcel)f.unit_number=parcel;
   const storey=cellText(page,.313,.906,.138,.165);if(storey)f.storey_number=storey;
