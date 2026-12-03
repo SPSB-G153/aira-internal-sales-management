@@ -39,7 +39,12 @@ async function imagesFrom(file: File) {
       const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,"image/png"));if(blob)images.push(blob);
       page.cleanup();
     }
-  } finally { await (pdfDocument as unknown as {destroy:()=>Promise<void>}).destroy(); }
+  } finally {
+    // pdfjs-dist browser builds do not consistently expose destroy() on the
+    // document proxy. cleanup() is supported and releases page resources
+    // without turning a successful upload into an error.
+    if (typeof pdfDocument.cleanup === "function") pdfDocument.cleanup();
+  }
   return images;
 }
 
