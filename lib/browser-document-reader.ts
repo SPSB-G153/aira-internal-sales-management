@@ -56,7 +56,7 @@ function approvedUnitFromText(text: string) {
   // Approved POP_B-13-04_Name.pdf. An underscore is a regex "word"
   // character, so normalise separators before matching the unit.
   const source = `${labelled}\n${text.toUpperCase()}`.replace(/_/g, " ");
-  const candidates = source.matchAll(/\b([AB8])(?:\s*[-–—]\s*|\s+)([0-9OIL]{1,2}A?|G)(?:\s*[-–—]\s*|\s+)([0-9OIL]{1,2}A?)\b/gi);
+  const candidates = source.matchAll(/\b([AB8])(?:\s*[-–—]\s*|\s*)([0-9OIL]{1,2}A?|G)(?:\s*[-–—]\s*|\s+)([0-9OIL]{1,2}A?)\b/gi);
   for (const candidate of candidates) {
     const tower = candidate[1].toUpperCase() === "8" ? "B" : candidate[1].toUpperCase();
     const normalizePart = (value: string) => value.toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1").replace(/^0+(?=\d)/, value.length > 1 ? "0" : "");
