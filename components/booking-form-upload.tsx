@@ -226,6 +226,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         const approved=existingPurchasers?.[key];
         if(approved!==null&&approved!==undefined&&String(approved).trim())fields[key]=String(approved);
       }
+      if(!String(fields.purchase_price||"").trim()&&existingPurchasers?.purchase_price!==null&&existingPurchasers?.purchase_price!==undefined)fields.purchase_price=String(existingPurchasers.purchase_price);
       for(const key of ["customer_email","customer_email_2","customer_email_3"]){
         const value=String(fields[key]||"").trim();
         fields[key]=value.replace(/@(gmail|yahoo|hotmail|outlook)com$/i,"@$1.com");

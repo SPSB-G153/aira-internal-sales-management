@@ -38,7 +38,7 @@ function purchaserAttribute(value: string, kind: "nationality" | "race" | "sex")
   const printedHeading=/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i;
   if(printedHeading.test(candidate)||/\bas\s+per\s+nric\b/i.test(candidate))return "";
   if(kind==="nationality"&&(/malay(?:s|z)?i?a?n?/i.test(candidate)||/[mw][a-z]{0,3}ley[a-z]{0,4}(?:ian|ion)/i.test(candidate)))return "Malaysian";
-  if(kind==="race"&&/(?:chin|cmin|chines|cines)/i.test(candidate))return "Chinese";
+  if(kind==="race"&&/(?:chin|cmin|chines|cines|nes)/i.test(candidate))return "Chinese";
   if(kind==="race"&&/malay/i.test(candidate))return "Malay";
   if(kind==="race"&&/indian/i.test(candidate))return "Indian";
   if(kind==="sex"&&!/^(?:m|male|f|female)$/i.test(candidate))return "";
