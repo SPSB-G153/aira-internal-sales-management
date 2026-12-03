@@ -37,13 +37,16 @@ function purchaserAttribute(value: string, kind: "nationality" | "race" | "sex")
   if(!candidate)return "";
   const printedHeading=/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i;
   if(printedHeading.test(candidate)||/\bas\s+per\s+nric\b/i.test(candidate))return "";
-  if(kind==="nationality"&&/malay(?:s|z)?i?a?n?/i.test(candidate))return "Malaysian";
+  if(kind==="nationality"&&(/malay(?:s|z)?i?a?n?/i.test(candidate)||/[mw][a-z]{0,3}ley[a-z]{0,4}(?:ian|ion)/i.test(candidate)))return "Malaysian";
   if(kind==="race"&&/(?:chin|cmin|chines)/i.test(candidate))return "Chinese";
   if(kind==="race"&&/malay/i.test(candidate))return "Malay";
   if(kind==="race"&&/indian/i.test(candidate))return "Indian";
   if(kind==="sex"&&!/^(?:m|male|f|female)$/i.test(candidate))return "";
   if(kind==="sex")return /^f/i.test(candidate)?"Female":"Male";
-  return candidate;
+  // These fields use a controlled set in the approved booking form. Keeping
+  // fuzzy OCR fragments such as "Nes" would be worse than leaving the field
+  // for review.
+  return "";
 }
 
 function approvedUnitFromText(text: string) {
@@ -157,7 +160,7 @@ function cellText(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
 
 function normalizedIdentity(value:string){
   const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
-  if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION|SAMEASABOVE)/.test(compact))return "";
+  if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION|SAMEAS)/.test(compact))return "";
   if(/^\d{12}$/.test(compact))return `${compact.slice(0,6)}-${compact.slice(6,8)}-${compact.slice(8)}`;
   return compact.length>=6?compact:"";
 }
@@ -181,7 +184,7 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   const unitType=cellText(page,.313,.906,.165,.193);if(unitType)f.unit_type=unitType;
   const areaRow=cellText(page,.313,.906,.193,.220);const areas=[...areaRow.matchAll(/\b([\d,]{2,})\b/g)].map(hit=>hit[1].replace(/,/g,""));
   if(areas[0])f.floor_area_sqm=areas[0];if(areas[1])f.floor_area=areas[1];
-  const price=amount(cellText(page,.313,.906,.220,.248));if(price)f.purchase_price=price;
+  const price=amount(cellText(page,.313,.906,.220,.248));if(Number(price)>=100000)f.purchase_price=price;
   const parking=cellText(page,.313,.906,.248,.277);if(parking)f.car_parking_bay=parking;
   const suffixes=["","_2","_3"];
   for(let index=0;index<suffixes.length;index+=1){
@@ -189,9 +192,9 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     const aTop=.389+index*.0275;const aBottom=aTop+.0275;
     const bTop=.556+index*.0278;const bBottom=bTop+.0278;
     const name=purchaserNameFromCell(cellText(page,.112,.303,aTop,aBottom));
-    if(name)f[`customer_name${suffix}`]=name;
+    if(name&&!f[`customer_name${suffix}`])f[`customer_name${suffix}`]=name;
     const salutation=cellText(page,.303,.432,aTop,aBottom);if(salutation)f[`customer_salutation${suffix}`]=salutation;
-    const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG");if(tin)f[`customer_tin${suffix}`]=tin;
+    const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG").replace(/^16(?=\d{11}$)/,"IG");if(tin)f[`customer_tin${suffix}`]=tin;
     const nationality=purchaserAttribute(cellText(page,.598,.719,aTop,aBottom),"nationality");if(nationality)f[`customer_nationality${suffix}`]=nationality;
     const sex=purchaserAttribute(cellText(page,.719,.811,aTop,aBottom),"sex")||(/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"");if(sex)f[`customer_sex${suffix}`]=sex;
     const race=purchaserAttribute(cellText(page,.811,.906,aTop,aBottom),"race");if(race)f[`customer_race${suffix}`]=race;
@@ -224,7 +227,7 @@ function parsePop(text:string,f:Record<string,string>){
   f.purchase_price=amount(after(text,["SPA Price","Purchase Price","Approved Selling Price"]));
   f.approved_selling_price=amount(after(text,["Approved Selling Price"]));f.additional_revenue=amount(after(text,["Additional Revenue"]));f.repeat_buyer_discount=amount(after(text,["Repeat Buyer Discount"]));f.rebate_amount=amount(after(text,["Rebate Amount","Rebate"]));f.sale_date=date(after(text,["Proposal Date","Date"]));f.sale_reference=after(text,["POP Ref","Booking Reference","Reference"]);const staff=people(after(text,["Team Member Assisting"]));f.salesperson_name=staff[0]||"";f.pop_assisting_member_2=staff[1]||"";f.agent_company=after(text,["AGENT","Introduction By"]).replace(/^AGENT\s*/i,"");f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";f.pop_approval_date=date(text.match(/Comments?\s*\/\s*Approval[\s\S]{0,500}/i)?.[0]||"");
 }
-function parseBooking(text:string,f:Record<string,string>,pages:OcrPage[]){const names=people(after(text,["Purchaser(s)","Purchaser Name","Name of Purchaser"]));f.customer_name=names[0]||"";f.customer_name_2=names[1]||"";f.customer_name_3=names[2]||"";const ids=[...text.matchAll(/\b(\d{6}[\s-]?\d{2}[\s-]?\d{4}|[A-Z]\s*\d{8,13})\b/g)].map(x=>normalizedIdentity(x[1]));f.customer_ic=ids[0]||"";f.customer_ic_2=ids[1]||"";f.customer_ic_3=ids[2]||"";const tins=[...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(x=>x[1]);f.customer_tin=tins[0]||"";f.customer_tin_2=tins[1]||"";f.customer_tin_3=tins[2]||"";f.unit_number=match(text,[/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i,/\b([AB]-\d{2}-\d{1,2})\b/i]);f.storey_number=after(text,["Storey","Floor"]);f.unit_type=after(text,["Unit Type","Type"]);f.floor_area=amount(after(text,["Floor Area","Built-up Area","Size"]));f.purchase_price=amount(after(text,["Purchase Price","Selling Price","SPA Price"]));f.car_parking_bay=after(text,["Car Parking Bay","Parking Bay","Car Park"]);f.sale_date=date(after(text,["Booking Date","Offer To Purchase Date","Date"]));f.customer_address=after(text,["Correspondence Address","Address"]);f.customer_nationality=purchaserAttribute(after(text,["Nationality"]),"nationality");f.customer_sex=purchaserAttribute(after(text,["Sex"]),"sex");f.customer_race=purchaserAttribute(after(text,["Race"]),"race");applyAppendixParticulars(pages,f);if(/malay/i.test(f.customer_race))f.bumi_status="Yes";f.customer_phone=match(text,[/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);f.customer_email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);f.salesperson_name=after(text,["Sales Personnel","Salesperson","Sales Consultant"]);f.agent_company=after(text,["Agency","Agent Company"]);f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";}
+function parseBooking(text:string,f:Record<string,string>,pages:OcrPage[]){const names=people(after(text,["Purchaser(s)","Purchaser Name","Name of Purchaser"]));f.customer_name=names[0]||"";f.customer_name_2=names[1]||"";f.customer_name_3=names[2]||"";const ids=[...text.matchAll(/\b(\d{6}[\s-]?\d{2}[\s-]?\d{4}|[A-Z]\s*\d{8,13})\b/g)].map(x=>normalizedIdentity(x[1]));f.customer_ic=ids[0]||"";f.customer_ic_2=ids[1]||"";f.customer_ic_3=ids[2]||"";const tins=[...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(x=>x[1]);f.customer_tin=tins[0]||"";f.customer_tin_2=tins[1]||"";f.customer_tin_3=tins[2]||"";f.unit_number=match(text,[/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i,/\b([AB]-\d{2}-\d{1,2})\b/i]);f.storey_number=after(text,["Storey","Floor"]);f.unit_type=after(text,["Unit Type","Type"]);f.floor_area=amount(after(text,["Floor Area","Built-up Area","Size"]));f.purchase_price=amount(after(text,["Purchase Price","Selling Price","SPA Price"]));f.car_parking_bay=after(text,["Car Parking Bay","Parking Bay","Car Park"]);f.sale_date=date(after(text,["Booking Date","Offer To Purchase Date","Date"]));f.customer_address=after(text,["Correspondence Address","Address"]);f.customer_nationality=purchaserAttribute(after(text,["Nationality"]),"nationality");f.customer_sex=purchaserAttribute(after(text,["Sex"]),"sex");f.customer_race=purchaserAttribute(after(text,["Race"]),"race");applyAppendixParticulars(pages,f);if(/malay/i.test(f.customer_race))f.bumi_status="Yes";const phone=match(text,[/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);if(phone)f.customer_phone=phone;const email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);if(email)f.customer_email=email;f.salesperson_name=after(text,["Sales Personnel","Salesperson","Sales Consultant"]);f.agent_company=after(text,["Agency","Agent Company"]);f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";}
 function parseFee(text:string,f:Record<string,string>){const amounts=[...text.matchAll(/\bRM\s*([0-9][0-9,]*(?:[.]\d{1,2})?)/gi)].map(x=>Number(x[1].replace(/,/g,""))).filter(x=>Number.isFinite(x)&&x>0);f.booking_fee=amounts.length?Math.max(...amounts).toFixed(2):"";f.sale_date=date(after(text,["Date","Tarikh"]))||date(text);f.payment_method=/cheque|cek|bayar/i.test(text)?"Cheque":/transfer|duitnow|ibg/i.test(text)?"Bank transfer":"";f.payment_reference=after(text,["Cheque No","Check No","Reference No","Transaction ID"])||match(text,[/\b(?:cheque|check)\s*(?:no\.?|number)?\s*[:.-]?\s*(\d{4,12})/i]);}
 function parseNamecard(text:string,f:Record<string,string>){f.agent_email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);f.agent_mobile=match(text,[/(\+?6?0?1\d[\d -]{7,12})/]);f.agent_company=after(text,["Company","Agency"]);f.agent_name=after(text,["Name"]);f.agent_designation=after(text,["Designation","Position"]);f.agent_address=after(text,["Address"]);}
 function parseDirectors(text:string,f:Record<string,string>){const names=[...text.matchAll(/(?:Director|Name)\s*(?:1|2)?\s*[:.-]?\s*([A-Z][A-Z ,.'-]{3,80})/gi)].map(x=>clean(x[1]));f.director_1_name=names[0]||"";f.director_2_name=names[1]||"";const emails=[...text.matchAll(/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/gi)].map(x=>x[1]);f.director_1_email=emails[0]||"";f.director_2_email=emails[1]||"";const phones=[...text.matchAll(/(\+?6?0?1\d[\d -]{7,12})/g)].map(x=>clean(x[1]));f.director_1_mobile=phones[0]||"";f.director_2_mobile=phones[1]||"";}
