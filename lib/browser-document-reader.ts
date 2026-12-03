@@ -37,7 +37,12 @@ function purchaserAttribute(value: string, kind: "nationality" | "race" | "sex")
   if(!candidate)return "";
   const printedHeading=/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i;
   if(printedHeading.test(candidate)||/\bas\s+per\s+nric\b/i.test(candidate))return "";
+  if(kind==="nationality"&&/malay(?:s|z)?i?a?n?/i.test(candidate))return "Malaysian";
+  if(kind==="race"&&/(?:chin|cmin|chines)/i.test(candidate))return "Chinese";
+  if(kind==="race"&&/malay/i.test(candidate))return "Malay";
+  if(kind==="race"&&/indian/i.test(candidate))return "Indian";
   if(kind==="sex"&&!/^(?:m|male|f|female)$/i.test(candidate))return "";
+  if(kind==="sex")return /^f/i.test(candidate)?"Female":"Male";
   return candidate;
 }
 
@@ -84,7 +89,10 @@ async function imagesFrom(file: File) {
 
 function pageFromTsv(text: string, tsv: string | null): OcrPage {
   let width=0;let height=0;const words:OcrWord[]=[];
-  for(const line of (tsv||"").split(/\r?\n/).slice(1)){
+  // Tesseract v7 starts directly with the level-1 page row; older releases
+  // sometimes included a textual header. Parse every row and ignore any
+  // non-numeric header naturally so the page dimensions are never dropped.
+  for(const line of (tsv||"").split(/\r?\n/)){
     const columns=line.split("\t");if(columns.length<12)continue;
     const level=Number(columns[0]);const left=Number(columns[6]);const top=Number(columns[7]);const wordWidth=Number(columns[8]);const wordHeight=Number(columns[9]);
     if(level===1){width=wordWidth;height=wordHeight;continue;}
@@ -103,6 +111,8 @@ function mergeCroppedWords(page:OcrPage,crop:OcrPage,left:number,top:number){
   const first=crop.words[0];
   const alreadyAbsolute=Boolean(first&&first.x0>=left*.75&&first.y0>=top*.75);
   const relative=!alreadyAbsolute&&(crop.width<page.width*.9||crop.height<page.height*.9);
+  const right=left+crop.width;const bottom=top+crop.height;
+  page.words=page.words.filter(word=>{const x=(word.x0+word.x1)/2;const y=(word.y0+word.y1)/2;return x<left||x>right||y<top||y>bottom;});
   for(const word of crop.words)page.words.push(relative?{...word,x0:word.x0+left,x1:word.x1+left,y0:word.y0+top,y1:word.y1+top}:word);
 }
 
@@ -110,23 +120,28 @@ async function readText(file: File):Promise<OcrDocument> {
   const images=await imagesFrom(file);const {createWorker,OEM,PSM}=await import("tesseract.js");
   // Runs in the browser and caches its small OCR model there. No localhost
   // service, Vercel AI account, or laptop-specific setup is required.
+  let appendixDetail:{page:OcrPage;left:number;top:number}|null=null;
+  if(images.length>=5){
+    const image=images[images.length-1];const bitmap=await createImageBitmap(image);
+    const x0=.105,x1=.913,y0=.100,y1=.925;
+    const left=Math.floor(bitmap.width*x0);const top=Math.floor(bitmap.height*y0);const width=Math.ceil(bitmap.width*(x1-x0));const height=Math.ceil(bitmap.height*(y1-y0));bitmap.close();
+    // Run the ruled appendix crop before the general full-page pass. Current
+    // Tesseract browser builds can discard rectangle coordinates when a crop
+    // follows an earlier full-page recognition on the same page.
+    const detailWorker=await createWorker("eng",OEM.LSTM_ONLY);
+    try{
+      await detailWorker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
+      const result=await detailWorker.recognize(image,{rectangle:{left,top,width,height}},{text:true,tsv:true});
+      appendixDetail={page:pageFromTsv(result.data.text,result.data.tsv),left,top};
+    }finally{await detailWorker.terminate();}
+  }
   const worker=await createWorker("eng",OEM.LSTM_ONLY);
   try {
     const pages:OcrPage[]=[];
     for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}
-    const appendixIndex=pages.findIndex(page=>/PURCHASER.?S\s+PARTICULARS/i.test(page.text)&&/TIN\s*NO/i.test(page.text));
-    if(appendixIndex>=0){
-      const page=pages[appendixIndex];const image=images[appendixIndex];
-      await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
-      // Whole-page OCR frequently skips values inside the ruled appendix.
-      // Re-read only its data bands and merge the words back into the same
-      // coordinates so the established cell mapper can populate every field.
-      for(const [x0,x1,y0,y1] of [[.105,.913,.382,.505],[.105,.913,.550,.672],[.105,.913,.704,.770],[.105,.913,.803,.925]]){
-        const left=Math.floor(page.width*x0);const top=Math.floor(page.height*y0);const width=Math.ceil(page.width*(x1-x0));const height=Math.ceil(page.height*(y1-y0));
-        const result=await worker.recognize(image,{rectangle:{left,top,width,height}},{text:true,tsv:true});
-        mergeCroppedWords(page,pageFromTsv(result.data.text,result.data.tsv),left,top);
-      }
-    }
+    let appendixIndex=pages.findIndex(page=>/PURCHASER.?S\s+PARTICULARS/i.test(page.text)&&/TIN\s*NO/i.test(page.text));
+    if(appendixIndex<0&&pages.length>=5)appendixIndex=pages.length-1;
+    if(appendixIndex>=0&&appendixDetail)mergeCroppedWords(pages[appendixIndex],appendixDetail.page,appendixDetail.left,appendixDetail.top);
     return{text:pages.map(page=>page.text).join("\n\n--- PAGE ---\n\n"),pages};
   }
   finally { await worker.terminate(); }
@@ -142,7 +157,7 @@ function cellText(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
 
 function normalizedIdentity(value:string){
   const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
-  if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION)/.test(compact))return "";
+  if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION|SAMEASABOVE)/.test(compact))return "";
   if(/^\d{12}$/.test(compact))return `${compact.slice(0,6)}-${compact.slice(6,8)}-${compact.slice(8)}`;
   return compact.length>=6?compact:"";
 }
@@ -157,6 +172,13 @@ function purchaserNameFromCell(value:string){
 function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text));
   if(!page||page.words.length===0)return;
+  const parcel=canonicalUnitNumber(cellText(page,.313,.906,.110,.138));if(parcel)f.unit_number=parcel;
+  const storey=cellText(page,.313,.906,.138,.165);if(storey)f.storey_number=storey;
+  const unitType=cellText(page,.313,.906,.165,.193);if(unitType)f.unit_type=unitType;
+  const areaRow=cellText(page,.313,.906,.193,.220);const areas=[...areaRow.matchAll(/\b([\d,]{2,})\b/g)].map(hit=>hit[1].replace(/,/g,""));
+  if(areas[0])f.floor_area_sqm=areas[0];if(areas[1])f.floor_area=areas[1];
+  const price=amount(cellText(page,.313,.906,.220,.248));if(price)f.purchase_price=price;
+  const parking=cellText(page,.313,.906,.248,.277);if(parking)f.car_parking_bay=parking;
   const suffixes=["","_2","_3"];
   for(let index=0;index<suffixes.length;index+=1){
     const suffix=suffixes[index];
@@ -165,9 +187,9 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     const name=purchaserNameFromCell(cellText(page,.112,.303,aTop,aBottom));
     if(name)f[`customer_name${suffix}`]=name;
     const salutation=cellText(page,.303,.432,aTop,aBottom);if(salutation)f[`customer_salutation${suffix}`]=salutation;
-    const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"");if(tin)f[`customer_tin${suffix}`]=tin;
+    const tin=cellText(page,.432,.598,aTop,aBottom).replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG");if(tin)f[`customer_tin${suffix}`]=tin;
     const nationality=purchaserAttribute(cellText(page,.598,.719,aTop,aBottom),"nationality");if(nationality)f[`customer_nationality${suffix}`]=nationality;
-    const sex=purchaserAttribute(cellText(page,.719,.811,aTop,aBottom),"sex");if(sex)f[`customer_sex${suffix}`]=sex;
+    const sex=purchaserAttribute(cellText(page,.719,.811,aTop,aBottom),"sex")||(/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"");if(sex)f[`customer_sex${suffix}`]=sex;
     const race=purchaserAttribute(cellText(page,.811,.906,aTop,aBottom),"race");if(race)f[`customer_race${suffix}`]=race;
     const identity=normalizedIdentity(cellText(page,.112,.303,bTop,bBottom));if(identity)f[`customer_ic${suffix}`]=identity;
     // The template itself prints "Yes / No" in every Bumi row. Do not treat
