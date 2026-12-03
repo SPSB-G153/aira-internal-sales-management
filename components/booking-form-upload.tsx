@@ -98,11 +98,11 @@ const purchaser3Fields=new Set([
 ]);
 const normalCaseFields=new Set([
   "customer_name","customer_salutation","customer_nationality","customer_race",
-  "bumi_status","customer_occupation","contact_person","customer_address",
+  "bumi_status","customer_occupation","contact_person",
   "customer_name_2","customer_salutation_2","customer_nationality_2","customer_race_2",
-  "bumi_status_2","customer_occupation_2","contact_person_2","customer_address_2",
+  "bumi_status_2","customer_occupation_2","contact_person_2",
   "customer_name_3","customer_salutation_3","customer_nationality_3","customer_race_3",
-  "bumi_status_3","customer_occupation_3","contact_person_3","customer_address_3",
+  "bumi_status_3","customer_occupation_3","contact_person_3",
 ]);
 const toNormalCase=(value:string)=>value.toLocaleLowerCase("en-MY").replace(/(^|[\s,./()'\-])([\p{L}])/gu,(_match,prefix:string,letter:string)=>`${prefix}${letter.toLocaleUpperCase("en-MY")}`).replace(/\bAira\b/g,"AIRA").replace(/\b[AB]-\d+[A-Z]?-\d+\b/gi,(unit)=>unit.toUpperCase());
 const nationalityAbbreviations=new Set(["UK","US","USA","UAE","PRC"]);
