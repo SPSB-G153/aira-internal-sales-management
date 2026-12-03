@@ -104,7 +104,7 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
       setRevealedPeople([]);
       setReviewSource(source === "pop" ? "POP Form" : "namecard");
     }
-    setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"} privately on this computer…`);
+    setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"}…`);
     try {
       const body = new FormData();
       body.set("file", file);
@@ -162,7 +162,7 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
         },
         warnings: [...current.warnings, ...extracted.warnings],
       } : extracted);
-      setMessage(extracted.cached ? "Previous private reading reused — no new POP scan was needed." : "");
+      setMessage(extracted.cached ? "Previous reading reused — no new POP scan was needed." : "");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : `The ${source === "pop" ? "POP Form" : "namecard"} could not be read.`);
     } finally {
@@ -230,8 +230,8 @@ export function PopAdminUpload({ saleId, unitNumber, expectedCompany, onUseField
     {result && <div className="upload-modal" role="dialog" aria-modal="true" aria-label="Review POP administration details">
       <div className="card upload-review">
         <h2>Review {reviewSource} administration details</h2>
-        <p className="subtle">Check the privately extracted details before adding them to the form. Agency/company is filled only when it is shown.</p>
-        {result.saved_path && <p className="upload-saved-path">Saved locally with this unit&apos;s booking documents.</p>}
+        <p className="subtle">Check the extracted details before adding them to the form. Agency/company is filled only when it is shown.</p>
+        {result.saved_path && <p className="upload-saved-path">Saved with this unit&apos;s booking documents.</p>}
         {message && <p className="upload-message" role="status">{message}</p>}
         {reviewSource === "POP Form" && <>
           <div className={"upload-review-purchasers " + (visiblePurchasers.length === 3 ? "has-third" : visiblePurchasers.length === 2 ? "has-second" : "")}>

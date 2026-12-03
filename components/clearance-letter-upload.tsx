@@ -14,7 +14,7 @@ export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; 
 
   async function upload(file: File) {
     setError("");
-    setMessage("Saving the clearance letter privately on this computer…");
+    setMessage("Saving the clearance letter…");
     try {
       if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) {
         throw new Error("Please select the clearance letter in PDF format.");
@@ -25,10 +25,10 @@ export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; 
       body.set("file", file, file.name);
       const response = await fetch(`${privateReaderUrl()}/save-file`, { method: "POST", body });
       const result = await response.json();
-      if (!response.ok) throw new Error(result.detail || "The clearance letter could not be saved locally.");
+      if (!response.ok) throw new Error(result.detail || "The clearance letter could not be saved.");
       await recordTransmittalUpload(saleId, `Clearance Letter - ${file.name}`);
 
-      setMessage("Clearance letter received locally. Issuing the HOVP Letter…");
+      setMessage("Clearance letter received. Issuing the HOVP Letter…");
       startTransition(async () => {
         const issued = await generateHovpAfterClearance(saleId);
         if (issued.error) {
@@ -36,14 +36,14 @@ export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; 
           setMessage("");
           return;
         }
-        setMessage("Clearance letter received locally and HOVP Letter issued.");
+        setMessage("Clearance letter received and HOVP Letter issued.");
         router.refresh();
       });
     } catch (uploadError) {
       setMessage("");
       setError(uploadError instanceof Error && uploadError.message !== "Failed to fetch"
         ? uploadError.message
-        : "Start the private Booking Form reader on this computer, then try again.");
+        : "The hosted document store could not be reached. Please try again.");
     } finally {
       if (input.current) input.current.value = "";
     }

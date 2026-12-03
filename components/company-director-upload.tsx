@@ -24,7 +24,7 @@ export function CompanyDirectorUpload({ onUseFields }: { onUseFields: (fields: D
 
   async function extract(file: File) {
     setBusy(true);
-    setMessage("Reading the director document privately on this computer…");
+    setMessage("Reading the director document…");
     try {
       const body = new FormData();
       body.set("file", file);

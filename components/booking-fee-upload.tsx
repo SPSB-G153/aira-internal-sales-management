@@ -41,7 +41,7 @@ export function BookingFeeUpload({
   async function extract(file: File) {
     setBusy(true);
     setResult(null);
-    setMessage("Reading the booking-fee receipt privately on this computer…");
+    setMessage("Reading the booking-fee receipt…");
     try {
       const body = new FormData();
       body.set("file", file);
@@ -61,7 +61,7 @@ export function BookingFeeUpload({
     } catch (error) {
       const reason = error instanceof Error && error.message !== "Failed to fetch"
         ? error.message
-        : "The private receipt reader could not complete the extraction.";
+        : "The hosted receipt reader could not complete the extraction.";
       setResult({
         fields: { booking_fee: "", sale_date: "", payment_method: "cheque", payment_reference: "" },
         warnings: [`${reason} Enter the amount, cheque date and cheque number manually below, then continue.`],
@@ -98,8 +98,8 @@ export function BookingFeeUpload({
     {result && <div className="upload-modal" role="dialog" aria-modal="true" aria-label="Review booking-fee details">
       <div className="card upload-review">
         <h2>Review booking-fee details</h2>
-        <p className="subtle">Check the privately extracted receipt details before auto-filling the booking.</p>
-        {result.saved_path && <p className="upload-saved-path">Saved locally with this unit&apos;s booking documents.</p>}
+        <p className="subtle">Check the extracted receipt details before auto-filling the booking.</p>
+        {result.saved_path && <p className="upload-saved-path">Saved with this unit&apos;s booking documents.</p>}
         <div className="upload-review-fields">
           <label><span>{labels.booking_fee}</span><input type="number" value={result.fields.booking_fee || ""} placeholder="Not found — enter manually" onChange={(event) => updateField("booking_fee", event.target.value)} /></label>
           <label><span>{labels.sale_date}</span><input type="date" value={result.fields.sale_date || ""} onChange={(event) => updateField("sale_date", event.target.value)} /></label>

@@ -171,7 +171,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
   }
 
   async function extract(file:File){
-    setBusy(true);setMessage("Reading privately on this computer… The first read may take a few minutes.");setDisplayValues({});setResult(null);
+    setBusy(true);setMessage("Reading the Booking Form… The first read may take a few minutes.");setDisplayValues({});setResult(null);
     try{
       const body=new FormData();body.set("file",file);
       const localUrl=privateReaderUrl();
@@ -253,8 +253,8 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         fields.unit_type=unitDetails.unitType.toUpperCase();
         if(unitDetails.parkingBay)fields.car_parking_bay=unitDetails.parkingBay;
       }
-      setResult({...data,fields:withDerivedSalutations(fields),warnings});setMessage(data.cached?"Previous private reading reused — no handwriting scan was needed.":"");
-    }catch(error){setMessage(error instanceof Error&&error.message!=="Failed to fetch"?error.message:"Start the private Booking Form reader on this computer, then try again.");}
+      setResult({...data,fields:withDerivedSalutations(fields),warnings});setMessage(data.cached?"Previous reading reused — no handwriting scan was needed.":"");
+    }catch(error){setMessage(error instanceof Error&&error.message!=="Failed to fetch"?error.message:"The hosted Booking Form reader could not be reached. Please try again.");}
     finally{setBusy(false);if(input.current)input.current.value="";}
   }
 
@@ -297,13 +297,13 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
 
   return <div className="booking-upload">
     <input ref={input} hidden type="file" accept="application/pdf,.pdf" onChange={event=>{const file=event.target.files?.[0];if(file)void extract(file);}}/>
-    <button type="button" className="button accent upload-button" disabled={busy} onClick={()=>input.current?.click()}>{busy?"Reading privately…":buttonLabel}</button>
+    <button type="button" className="button accent upload-button" disabled={busy} onClick={()=>input.current?.click()}>{busy?"Reading…":buttonLabel}</button>
     {message&&<small className="upload-message" role="status">{message}</small>}
     {result&&<div className="upload-modal" role="dialog" aria-modal="true" aria-label="Review extracted Booking Form information">
       <div className="card upload-review">
         <h2>Review extracted information</h2>
         <p className="subtle">Check the handwriting results and fill in any missing items before saving them to the sale and refreshing the letters.</p>
-        {result.saved_path&&<p className="upload-saved-path">Saved locally: <strong>{result.saved_path}</strong></p>}
+        {result.saved_path&&<p className="upload-saved-path">Saved with this sale: <strong>{result.saved_path}</strong></p>}
         <div className={`upload-review-purchasers ${hasPurchaser2&&hasPurchaser3?"has-third":hasPurchaser2||hasPurchaser3?"has-second":""}`}>
           <section className="upload-review-person"><div className="purchaser-column-title"><span>01</span><h3>Purchaser 1</h3></div><div className="upload-review-person-fields">{purchaser1ReviewFields.map(key=>reviewField(key,true))}</div></section>
           {hasPurchaser2&&<section className="upload-review-person upload-review-person-secondary"><div className="purchaser-column-title"><span>02</span><h3>Purchaser 2</h3></div><div className="upload-review-person-fields">{purchaser2ReviewFields.map(key=>reviewField(key,true))}</div></section>}
