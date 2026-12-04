@@ -10,11 +10,15 @@ const longDate=(value:unknown)=>typeof value==="string"&&value?`${value.slice(8,
 
 export async function createSpaSigningChecklistPdf(content:Record<string,unknown>){
   const template=await readFile(path.join(process.cwd(),"public","templates","SPA_Signing_Checklist.pdf"));
-  const pdf=await PDFDocument.load(template);const page=pdf.getPage(0);const font=await pdf.embedFont(StandardFonts.Helvetica);
+  const pdf=await PDFDocument.load(template);const page=pdf.getPage(0);const font=await pdf.embedFont(StandardFonts.Helvetica);const headingFont=await pdf.embedFont(StandardFonts.HelveticaBold);
   const price=typeof content.purchase_price==="number"?content.purchase_price:0;
   const inventory=typeof content.inventory_payment_amount==="number"&&!content.inventory_payment_not_required?content.inventory_payment_amount:0;
   const ink=rgb(0,0,0);
   const draw=(value:string,x:number,y:number,size=10)=>{if(value)page.drawText(value,{x,y,size,font,color:ink,maxWidth:250});};
+  const companyHeading="SELANGOR PROPERTIES SDN BHD";
+  const companyHeadingSize=13;
+  page.drawRectangle({x:150,y:796,width:295,height:18,color:rgb(1,1,1)});
+  page.drawText(companyHeading,{x:(page.getWidth()-headingFont.widthOfTextAtSize(companyHeading,companyHeadingSize))/2,y:800,size:companyHeadingSize,font:headingFont,color:ink});
   draw(text(content,"unit_number"),412,731);
   draw(money(price),153,710);
   draw(text(content,"customer_name").toUpperCase(),153,690);

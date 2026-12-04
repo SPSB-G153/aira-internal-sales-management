@@ -106,6 +106,7 @@ export async function createSpaSigningChecklistWord(content:Record<string,unknow
   const template=await readFile(path.join(process.cwd(),"public","templates","SPA_Signing_Checklist.docx"));
   const zip=await JSZip.loadAsync(template);const file=zip.file("word/document.xml");if(!file)throw new Error("SPA checklist template is incomplete.");
   let xml=await file.async("string");
+  xml=xml.replace("SELANGOR PROPERTIES BERHAD","SELANGOR PROPERTIES SDN BHD");
   const price=typeof content.purchase_price==="number"?content.purchase_price:0;
   const booking=price*.02;
   const balance=price*.08;
