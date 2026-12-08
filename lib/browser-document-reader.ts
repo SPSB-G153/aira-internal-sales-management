@@ -75,12 +75,7 @@ async function imagesFrom(file: File) {
   const images: Blob[] = [];
   try {
     for (let number=1; number<=Math.min(pdfDocument.numPages,10); number+=1) {
-      const page=await pdfDocument.getPage(number);
-      // The purchaser particulars are handwritten in narrow table cells on
-      // the final page. Render that page more sharply so NRIC, TIN and the
-      // second/third purchaser columns remain legible to the local reader.
-      const scale=number===pdfDocument.numPages&&pdfDocument.numPages>=5?2.25:1.65;
-      const viewport=page.getViewport({scale});
+      const page=await pdfDocument.getPage(number);const viewport=page.getViewport({scale:1.65});
       const canvas=window.document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
       const context=canvas.getContext("2d");if(!context)continue;
       await page.render({canvas,canvasContext:context,viewport}).promise;
@@ -187,14 +182,6 @@ function cellRows(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
   return rows.sort((a,b)=>a.center-b.center).map(row=>clean(row.words.sort((a,b)=>a.x0-b.x0).map(word=>word.text).join(" "))).filter(Boolean);
 }
 
-function fixedCellRows(page:OcrPage,x0:number,x1:number,y0:number,y1:number,count=3){
-  // The approved Booking Form has exactly three ruled purchaser rows. Do not
-  // discard blank cells: independently filtering each column shifted a value
-  // from Purchaser 2 into Purchaser 1 (and produced the wrong sex/salutation).
-  const height=(y1-y0)/count;
-  return Array.from({length:count},(_,index)=>cellText(page,x0,x1,y0+(height*index),y0+(height*(index+1))));
-}
-
 function normalizedIdentity(value:string){
   const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
   if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION|SAMEAS|ASABOVE)/.test(compact))return "";
@@ -235,19 +222,20 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   const aTop=aHeading+.025;const aBottom=bHeading-.018;
   const bTop=bHeading+.012;const bBottom=contactHeading-.018;
   const columns=[
-    {key:"customer_name",values:fixedCellRows(page,.10,.303,aTop,aBottom).map(purchaserNameFromCell)},
-    {key:"customer_salutation",values:fixedCellRows(page,.303,.432,aTop,aBottom)},
-    {key:"customer_tin",values:fixedCellRows(page,.432,.598,aTop,aBottom).map(value=>value.replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG").replace(/^16(?=\d{11}$)/,"IG"))},
-    {key:"customer_nationality",values:fixedCellRows(page,.598,.719,aTop,aBottom).map(value=>purchaserAttribute(value,"nationality"))},
-    {key:"customer_sex",values:fixedCellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
-    {key:"customer_race",values:fixedCellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
-    {key:"customer_ic",values:fixedCellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
-    {key:"customer_occupation",values:fixedCellRows(page,.598,.915,bTop,bBottom)},
+    {key:"customer_name",x0:.10,x1:.303,values:cellRows(page,.10,.303,aTop,aBottom).map(purchaserNameFromCell)},
+    {key:"customer_salutation",x0:.303,x1:.432,values:cellRows(page,.303,.432,aTop,aBottom)},
+    {key:"customer_tin",x0:.432,x1:.598,values:cellRows(page,.432,.598,aTop,aBottom).map(value=>value.replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG").replace(/^16(?=\d{11}$)/,"IG"))},
+    {key:"customer_nationality",x0:.598,x1:.719,values:cellRows(page,.598,.719,aTop,aBottom).map(value=>purchaserAttribute(value,"nationality"))},
+    {key:"customer_sex",x0:.719,x1:.811,values:cellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
+    {key:"customer_race",x0:.811,x1:.915,values:cellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
+    {key:"customer_ic",x0:.10,x1:.303,values:cellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
+    {key:"customer_occupation",x0:.598,x1:.915,values:cellRows(page,.598,.915,bTop,bBottom)},
   ];
   for(const column of columns){
-    column.values.slice(0,3).forEach((value,index)=>{
+    const values=column.values.filter(Boolean);
+    values.slice(0,3).forEach((value,index)=>{
       const key=`${column.key}${suffixes[index]}`;
-      if(value&&(column.key!=="customer_name"||!f[key]))f[key]=value;
+      if(column.key!=="customer_name"||!f[key])f[key]=value;
     });
   }
   for(let index=0;index<suffixes.length;index+=1){
@@ -255,14 +243,14 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     if(!f[`customer_sex${suffix}`])f[`customer_sex${suffix}`]=/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"";
   }
   const contactTop=contactHeading+.022;const contactBottom=addressHeading-.018;
-  const contacts=fixedCellRows(page,.10,.303,contactTop,contactBottom).map(value=>/(?:contact|person|name)/i.test(value)?"":value).map(value=>{
+  const contacts=cellRows(page,.10,.303,contactTop,contactBottom).filter(value=>!/(?:contact|person|name)/i.test(value)).map(value=>{
     const compact=value.replace(/[^a-z]/gi,"").toLowerCase();const purchaser=(f.customer_name||"").replace(/[^a-z]/gi,"").toLowerCase();
     return compact.length>=5&&purchaser.includes(compact)?f.customer_name:value;
   });
-  const phones=fixedCellRows(page,.303,.598,contactTop,contactBottom).map(value=>value.replace(/[oO]/g,"0").replace(/[iIlL]/g,"1").replace(/[^0-9+]/g,"")).map(value=>value.replace(/\D/g,"").length>=9?value:"");
-  const emails=fixedCellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,"")).map(value=>/@/.test(value)?value:"");
+  const phones=cellRows(page,.303,.598,contactTop,contactBottom).map(value=>value.replace(/[oO]/g,"0").replace(/[iIlL]/g,"1").replace(/[^0-9+]/g,"")).filter(value=>value.replace(/\D/g,"").length>=9);
+  const emails=cellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,"")).filter(value=>/@/.test(value));
   [contacts,phones,emails].forEach((values,columnIndex)=>values.slice(0,3).forEach((value,index)=>{
-    if(!value)return;const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[index];f[key]=value;
+    const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[index];f[key]=value;
   }));
   const address=cellText(page,.08,.93,addressHeading+.025,.96);
   if(address)f.customer_address=address;
