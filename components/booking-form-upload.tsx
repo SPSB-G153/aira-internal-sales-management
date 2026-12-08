@@ -158,7 +158,7 @@ const normalCaseFields=new Set([
   "customer_name_3","customer_salutation_3","customer_nationality_3","customer_race_3",
   "bumi_status_3","customer_occupation_3","contact_person_3",
 ]);
-const toNormalCase=(value:string)=>value.toLocaleLowerCase("en-MY").replace(/(^|[\s,./()'\-])([\p{L}])/gu,(_match,prefix:string,letter:string)=>`${prefix}${letter.toLocaleUpperCase("en-MY")}`).replace(/\bAira\b/g,"AIRA").replace(/\b[AB]-\d+[A-Z]?-\d+\b/gi,(unit)=>unit.toUpperCase());
+const toNormalCase=(value:string)=>value.toLocaleLowerCase("en-MY").replace(/(^|[\s,./()'\-])([\p{L}])/gu,(_match,prefix:string,letter:string)=>`${prefix}${letter.toLocaleUpperCase("en-MY")}`).replace(/\bAira\b/g,"AIRA").replace(/^Md\b/,"MD").replace(/\b[AB]-\d+[A-Z]?-\d+\b/gi,(unit)=>unit.toUpperCase());
 const nationalityAbbreviations=new Set(["UK","US","USA","UAE","PRC"]);
 const normalizeNationality=(value:string)=>{
   const trimmed=value.trim();
