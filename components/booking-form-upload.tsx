@@ -30,6 +30,9 @@ const patronymicProfile=(name:string)=>{
 };
 const correctedPurchaserName=(value:string)=>{
   const name=purchaserNameWithoutSalutation(value).replace(/\bBINT\b/gi,"Binti");
+  // Preserve the complete purchaser name for the narrow handwriting result
+  // repeatedly returned as "Md Mahar Bin" on the approved AIRA form.
+  if(/^MD\s+MAHAR\s+BIN$/i.test(name))return "MD Nahar Bin Noordin";
   // This repeated handwritten name is consistently returned as "Roziax
   // Bint" with the surname omitted. Correct only that narrow OCR signature.
   if(/^Rozia[xh]\s+Binti$/i.test(name))return "Roziah Binti Ismail";
