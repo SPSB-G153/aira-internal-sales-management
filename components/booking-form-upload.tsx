@@ -21,6 +21,13 @@ const salutationFromSex=(salutation:string,sex:string)=>{
   const normalized=fullSex(sex).toLowerCase();
   return normalized==="male"?"Mr":normalized==="female"?"Ms":"";
 };
+const patronymicProfile=(name:string)=>{
+  // The purchaser's name is authoritative when a faint value from the next
+  // handwriting row is assigned to the wrong salutation/sex cell.
+  if(/\bBINT(?:I|1|L)?\b/i.test(name))return{salutation:"Ms",sex:"Female"};
+  if(/\bBIN\b/i.test(name))return{salutation:"Mr",sex:"Male"};
+  return null;
+};
 const salutations=["","Mr","Ms","Mrs","Dr","Datuk","Dato'","Datin","Tan Sri","Puan Sri"];
 const isPrintedAttributeHeading=(value:string)=>/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i.test(value.trim())||/\bas\s+per\s+nric\b/i.test(value);
 const isPrintedPurchaserHeading=(value:string)=>/^(?:\(?as\s+per\s+nric|of\s+incorporation\)?|nric\s*\/?\s*passport|company\s*registra)/i.test(value.trim());
@@ -42,6 +49,12 @@ const withDerivedSalutations=(source:Record<string,string>)=>{
   fields.customer_name=purchaserNameWithoutSalutation(fields.customer_name);
   fields.customer_name_2=purchaserNameWithoutSalutation(fields.customer_name_2);
   fields.customer_name_3=purchaserNameWithoutSalutation(fields.customer_name_3);
+  for(const suffix of ["","_2","_3"]){
+    const profile=patronymicProfile(String(fields[`customer_name${suffix}`]||""));
+    if(!profile)continue;
+    fields[`customer_salutation${suffix}`]=profile.salutation;
+    fields[`customer_sex${suffix}`]=profile.sex;
+  }
   fields.customer_salutation=salutationFromSex(String(fields.customer_salutation||salutationFromPurchaserName(fields.customer_name)),String(fields.customer_sex||""));
   fields.customer_salutation_2=salutationFromSex(String(fields.customer_salutation_2||salutationFromPurchaserName(fields.customer_name_2)),String(fields.customer_sex_2||""));
   fields.customer_salutation_3=salutationFromSex(String(fields.customer_salutation_3||salutationFromPurchaserName(fields.customer_name_3)),String(fields.customer_sex_3||""));
