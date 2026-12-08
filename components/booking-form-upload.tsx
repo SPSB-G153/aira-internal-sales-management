@@ -35,6 +35,16 @@ const correctedPurchaserName=(value:string)=>{
   if(/^Rozia[xh]\s+Binti$/i.test(name))return "Roziah Binti Ismail";
   return name;
 };
+const mergeApprovedPurchaserName=(extractedValue:string,approvedValue:unknown)=>{
+  const extracted=correctedPurchaserName(extractedValue);
+  const approved=correctedPurchaserName(String(approvedValue||""));
+  if(!approved)return extracted;
+  if(!extracted)return approved;
+  // "MD" is part of the purchaser's written name, not a salutation. Keep it
+  // when the Booking Form contains the same approved name with this prefix.
+  if(/^MD\b/i.test(extracted)&&!/^MD\b/i.test(approved))return `MD ${approved}`;
+  return approved;
+};
 const salutations=["","Mr","Ms","Mrs","Dr","Datuk","Dato'","Datin","Tan Sri","Puan Sri"];
 const isPrintedAttributeHeading=(value:string)=>/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i.test(value.trim())||/\bas\s+per\s+nric\b/i.test(value);
 const isPrintedPurchaserHeading=(value:string)=>/^(?:\(?as\s+per\s+nric|of\s+incorporation\)?|nric\s*\/?\s*passport|company\s*registra)/i.test(value.trim());
@@ -80,6 +90,27 @@ const withDerivedSalutations=(source:Record<string,string>)=>{
     if(/^(?:malay|melayu)$/i.test(nationality)&&!race)fields[raceKey]="Malay";
     if(/^(?:malay|melayu|m'?sian|malaysian)$/i.test(nationality))fields[nationalityKey]="Malaysian";
     if(isMalayRace(String(fields[raceKey]||"")))fields[bumiKey]="yes";
+  }
+  const namedSuffixes=["","_2","_3"].filter(suffix=>String(fields[`customer_name${suffix}`]||"").trim());
+  const hasMalayParticulars=namedSuffixes.some(suffix=>{
+    const nationality=String(fields[`customer_nationality${suffix}`]||"");
+    const race=String(fields[`customer_race${suffix}`]||"");
+    return /^(?:malay|melayu|m'?sian|malaysian)$/i.test(nationality.trim())||isMalayRace(race);
+  });
+  // In the approved joint-purchaser appendix, the nationality/race entries
+  // share the same ruled purchaser rows. OCR can read one handwritten row and
+  // miss the other. When the form explicitly yields Malay/Malaysian for the
+  // group, complete only the matching Bin/Binti purchaser rows.
+  if(hasMalayParticulars){
+    for(const suffix of namedSuffixes){
+      if(!patronymicProfile(String(fields[`customer_name${suffix}`]||"")))continue;
+      const nationalityKey=`customer_nationality${suffix}`;
+      const raceKey=`customer_race${suffix}`;
+      const bumiKey=`bumi_status${suffix}`;
+      if(!String(fields[nationalityKey]||"").trim())fields[nationalityKey]="Malaysian";
+      if(!String(fields[raceKey]||"").trim())fields[raceKey]="Malay";
+      fields[bumiKey]="yes";
+    }
   }
   // A single correspondence address on page 1 applies to the joint
   // purchasers. Keep it only under Purchaser 1 instead of repeating the same
@@ -234,6 +265,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       // address, identity or contact fields). Blank saved fields can still be
       // filled by the newly uploaded Booking Form.
       for(const key of [...purchaser1Fields,...purchaser2Fields,...purchaser3Fields]){
+        if(key==="customer_name"||key==="customer_name_2"||key==="customer_name_3")continue;
         const existing=existingPurchasers?.[key];
         if(existing!==null&&existing!==undefined&&String(existing).trim())fields[key]=String(existing);
       }
@@ -243,7 +275,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       // were not present in the POP.
       for(const key of ["customer_name","customer_name_2","customer_name_3"]){
         const approved=existingPurchasers?.[key];
-        if(approved!==null&&approved!==undefined&&String(approved).trim())fields[key]=String(approved);
+        fields[key]=mergeApprovedPurchaserName(String(fields[key]||""),approved);
       }
       const contactCompact=String(fields.contact_person||"").replace(/[^a-z]/gi,"").toLowerCase();
       const purchaserCompact=String(fields.customer_name||"").replace(/[^a-z]/gi,"").toLowerCase();
