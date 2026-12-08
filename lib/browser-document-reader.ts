@@ -218,7 +218,7 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   const suffixes=["","_2","_3"];
   const aHeading=headingY(page,/^Nationality$/i,.55,.78,.25,.45)||.34;
   const bHeading=headingY(page,/^Registration$/i,.08,.35,.45,.68)||.54;
-  const contactHeading=headingY(page,/^Contact$/i,.07,.28,.62,.80)||.70;
+  const contactHeading=headingY(page,/^Contact(?:\s+Person'?s?\s+Name)?$/i,.07,.40,.62,.80)||.70;
   const addressHeading=headingY(page,/^Correspondence$/i,.07,.40,.72,.90)||.80;
   const aTop=aHeading+.025;const aBottom=bHeading-.018;
   const bTop=bHeading+.012;const bBottom=contactHeading-.018;
@@ -230,7 +230,9 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     {key:"customer_sex",x0:.719,x1:.811,values:cellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
     {key:"customer_race",x0:.811,x1:.915,values:cellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
     {key:"customer_ic",x0:.10,x1:.303,values:cellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
-    {key:"customer_occupation",x0:.598,x1:.915,values:cellRows(page,.598,.915,bTop,bBottom)},
+    {key:"customer_occupation",x0:.598,x1:.915,values:cellRows(page,.598,.915,bTop,bBottom).map(value=>
+      /^(?:occupation|contact(?:\s+person'?s?\s+name)?|mobile\s+no\.?|office\s+no\.?|email\s+address|yes\s*\/\s*no)$/i.test(value.trim())?"":value
+    )},
   ];
   for(const column of columns){
     const values=column.values.filter(Boolean);
@@ -250,8 +252,15 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   });
   const phones=cellRows(page,.303,.598,contactTop,contactBottom).map(value=>value.replace(/[oO]/g,"0").replace(/[iIlL]/g,"1").replace(/[^0-9+]/g,"")).filter(value=>value.replace(/\D/g,"").length>=9);
   const emails=cellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,"")).filter(value=>/@/.test(value));
+  const purchaserNames=suffixes.map(suffix=>(f[`customer_name${suffix}`]||"").replace(/[^a-z]/gi,"").toLowerCase());
+  const contactTargets=contacts.map((value,index)=>{
+    const compact=value.replace(/[^a-z]/gi,"").toLowerCase();
+    const matched=purchaserNames.findIndex(name=>compact.length>=4&&name.includes(compact));
+    return matched>=0?matched:index;
+  });
   [contacts,phones,emails].forEach((values,columnIndex)=>values.slice(0,3).forEach((value,index)=>{
-    const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[index];f[key]=value;
+    const target=contactTargets[index]??index;
+    const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[target];f[key]=value;
   }));
   const address=cellText(page,.08,.93,addressHeading+.025,.96);
   if(address)f.customer_address=address;
