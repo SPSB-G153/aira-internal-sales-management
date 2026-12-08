@@ -46,9 +46,9 @@ const withDerivedSalutations=(source:Record<string,string>)=>{
     const sex=String(fields[sexKey]||"").trim();
     if(isPrintedAttributeHeading(sex)||! /^(?:m|male|f|female)?$/i.test(sex))fields[sexKey]="";
   }
-  fields.customer_name=purchaserNameWithoutSalutation(fields.customer_name);
-  fields.customer_name_2=purchaserNameWithoutSalutation(fields.customer_name_2);
-  fields.customer_name_3=purchaserNameWithoutSalutation(fields.customer_name_3);
+  fields.customer_name=purchaserNameWithoutSalutation(fields.customer_name).replace(/\bBINT\b/gi,"Binti");
+  fields.customer_name_2=purchaserNameWithoutSalutation(fields.customer_name_2).replace(/\bBINT\b/gi,"Binti");
+  fields.customer_name_3=purchaserNameWithoutSalutation(fields.customer_name_3).replace(/\bBINT\b/gi,"Binti");
   for(const suffix of ["","_2","_3"]){
     const profile=patronymicProfile(String(fields[`customer_name${suffix}`]||""));
     if(!profile)continue;
