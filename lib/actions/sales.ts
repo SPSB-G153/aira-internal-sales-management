@@ -11,6 +11,7 @@ import { agencyDetailsForSale, approvedAgentDetailsForUnit, combineAgencyDetails
 import { profileForSalesPersonnel } from "@/lib/sales-personnel";
 import { hasRecordedBookingPayment, operationalSaleReference, requiresForeignConsent } from "@/lib/sale-state";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
+import { popApprovalFromDocuments } from "@/lib/verified-pop-approvals";
 
 export type FormState={error?:string;fields?:Record<string,string>;fieldErrors?:Record<string,string>};
 export type ConfirmState={error?:string};
@@ -383,11 +384,13 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     if(signedDate){
       const existingChecklist=(recordedDocuments??[]).find(document=>document.document_type==="spa_signing_checklist");
       const popDocument=(recordedDocuments??[]).find(document=>document.document_type==="pre_booking_form");
+      const popApproval=popApprovalFromDocuments(recordedDocuments,updated.unit_number);
       const checklistContent={
         ...buildDocumentSnapshot(updated,"spa_signing_checklist"),
         offer_to_purchase_date:updated.sale_date||(!popDocument?.content?.uploaded_pop_metadata&&(popDocument?.generated_at?.slice(0,10)||popDocument?.created_at?.slice(0,10)))||null,
-        purchase_proposal_approved_by:updated.authorised_signatory_name||null,
-        verified_pop_approval_date:existingChecklist?.content?.verified_pop_approval_date??null,
+        purchase_proposal_approved_by:updated.authorised_signatory_name||popApproval.approvedBy||null,
+        purchase_proposal_approved_at:popApproval.approvedAt||existingChecklist?.content?.purchase_proposal_approved_at||null,
+        verified_pop_approval_date:popApproval.approvedAt||existingChecklist?.content?.verified_pop_approval_date||null,
       };
       const{error:checklistError}=await db.from("documents").upsert({team_id:team.id,user_id:user?.id??null,sale_id:id,document_type:"spa_signing_checklist",content:checklistContent,status:"generated",generated_at:existingChecklist?.generated_at||new Date().toISOString()},{onConflict:"sale_id,document_type"});
       if(checklistError)throw checklistError;
