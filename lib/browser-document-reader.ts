@@ -79,7 +79,7 @@ async function imagesFrom(file: File) {
       // The purchaser particulars are handwritten in narrow table cells on
       // the final page. Render that page more sharply so NRIC, TIN and the
       // second/third purchaser columns remain legible to the local reader.
-      const scale=(number===1||(number===pdfDocument.numPages&&pdfDocument.numPages>=5))?2.25:1.65;
+      const scale=number===pdfDocument.numPages&&pdfDocument.numPages>=5?2.25:1.65;
       const viewport=page.getViewport({scale});
       const canvas=window.document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
       const context=canvas.getContext("2d");if(!context)continue;
@@ -187,6 +187,14 @@ function cellRows(page:OcrPage,x0:number,x1:number,y0:number,y1:number){
   return rows.sort((a,b)=>a.center-b.center).map(row=>clean(row.words.sort((a,b)=>a.x0-b.x0).map(word=>word.text).join(" "))).filter(Boolean);
 }
 
+function fixedCellRows(page:OcrPage,x0:number,x1:number,y0:number,y1:number,count=3){
+  // The approved Booking Form has exactly three ruled purchaser rows. Do not
+  // discard blank cells: independently filtering each column shifted a value
+  // from Purchaser 2 into Purchaser 1 (and produced the wrong sex/salutation).
+  const height=(y1-y0)/count;
+  return Array.from({length:count},(_,index)=>cellText(page,x0,x1,y0+(height*index),y0+(height*(index+1))));
+}
+
 function normalizedIdentity(value:string){
   const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"");
   if(/(?:NRIC|PASSPORT|COMPANY|REGISTRA|BUMI|STATUS|OCCUPATION|SAMEAS|ASABOVE)/.test(compact))return "";
@@ -195,43 +203,6 @@ function normalizedIdentity(value:string){
   // arbitrary OCR fragments so a low or broken NRIC line never creates a
   // fictitious second purchaser.
   return /^[A-Z]{1,2}\d{6,12}$/.test(compact)?compact:"";
-}
-
-function normalizedSalutation(value:string){
-  const candidate=clean(value).replace(/[.,:;]+$/g,"");
-  const known=candidate.match(/^(Mr|Ms|Mrs|Mdm|Dr|Puan|Encik|Dato'?|Datuk|Datin|Tan Sri|Puan Sri)$/i);
-  if(!known)return "";
-  const canonical:Record<string,string>={mr:"Mr",ms:"Ms",mrs:"Mrs",mdm:"Mdm",dr:"Dr",puan:"Puan",encik:"Encik",dato:"Dato",datuk:"Datuk",datin:"Datin","tan sri":"Tan Sri","puan sri":"Puan Sri"};
-  return canonical[known[1].toLowerCase().replace(/'$/g,"")]||known[1];
-}
-
-function normalizedTin(value:string){
-  const compact=value.toUpperCase().replace(/[^A-Z0-9]/g,"").replace(/^1G(?=\d)/,"IG");
-  // Malaysian individual/company TIN values have an alphabetic prefix and a
-  // substantial numeric body. Reject headings and isolated OCR strokes.
-  return /^[A-Z]{1,3}\d{8,13}$/.test(compact)?compact:"";
-}
-
-function assignOrdinalValues(f:Record<string,string>,key:string,values:string[],overwrite=false){
-  const suffixes=["","_2","_3"];
-  values.filter(Boolean).slice(0,3).forEach((value,index)=>{
-    const field=`${key}${suffixes[index]}`;
-    if(overwrite||!f[field])f[field]=value;
-  });
-}
-
-function applyCoverParticulars(pages:OcrPage[],f:Record<string,string>){
-  const page=pages[0];if(!page||page.words.length===0)return;
-  // Section A on the approved form uses one handwritten line per purchaser;
-  // it is not divided into three equal-height rows. Read the visible lines in
-  // order so Purchaser 2 cannot be shifted or assembled from printed labels.
-  const names=cellRows(page,.12,.52,.275,.350).map(purchaserNameFromCell).filter(Boolean);
-  if(names.length)assignOrdinalValues(f,"customer_name",names,true);
-  const identities=cellRows(page,.12,.52,.365,.440).map(normalizedIdentity).filter(Boolean);
-  if(identities.length)assignOrdinalValues(f,"customer_ic",identities,true);
-  const coverAddress=cellText(page,.10,.72,.465,.575).replace(/\bPage\s+\d+\s+of\s+\d+\b.*$/i,"").trim();
-  if(coverAddress.length>=12)f.customer_address=coverAddress;
-  const coverDate=date(cellText(page,.08,.40,.565,.650));if(coverDate)f.sale_date=coverDate;
 }
 
 function purchaserNameFromCell(value:string){
@@ -248,14 +219,14 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   // so use that final page as the safe template fallback.
   const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text))||(pages.length>=5?pages[pages.length-1]:undefined);
   if(!page||page.words.length===0)return;
-  const parcelText=cellText(page,.313,.906,.128,.155);const parcel=approvedUnitFromText(parcelText)||canonicalUnitNumber(parcelText);if(parcel)f.unit_number=parcel;
-  const storey=cellText(page,.313,.906,.155,.182);if(storey)f.storey_number=storey;
-  const unitType=cellText(page,.313,.906,.182,.209);if(unitType)f.unit_type=unitType;
-  const areaRow=cellText(page,.313,.906,.209,.236);const areas=[...areaRow.matchAll(/\b([\d,]{2,})\b/g)].map(hit=>hit[1].replace(/,/g,""));
+  const parcelText=cellText(page,.313,.906,.110,.138);const parcel=approvedUnitFromText(parcelText)||canonicalUnitNumber(parcelText);if(parcel)f.unit_number=parcel;
+  const storey=cellText(page,.313,.906,.138,.165);if(storey)f.storey_number=storey;
+  const unitType=cellText(page,.313,.906,.165,.193);if(unitType)f.unit_type=unitType;
+  const areaRow=cellText(page,.313,.906,.193,.220);const areas=[...areaRow.matchAll(/\b([\d,]{2,})\b/g)].map(hit=>hit[1].replace(/,/g,""));
   if(areas.length===1&&Number(areas[0])>500)f.floor_area=areas[0];
   else{if(areas[0])f.floor_area_sqm=areas[0];if(areas[1])f.floor_area=areas[1];}
-  const price=amount(cellText(page,.313,.906,.236,.265));if(Number(price)>=100000)f.purchase_price=price;
-  const parking=cellText(page,.313,.906,.265,.296);if(parking)f.car_parking_bay=parking;
+  const price=amount(cellText(page,.313,.906,.220,.248));if(Number(price)>=100000)f.purchase_price=price;
+  const parking=cellText(page,.313,.906,.248,.277);if(parking)f.car_parking_bay=parking;
   const suffixes=["","_2","_3"];
   const aHeading=headingY(page,/^Nationality$/i,.55,.78,.25,.45)||.34;
   const bHeading=headingY(page,/^Registration$/i,.08,.35,.45,.68)||.54;
@@ -264,33 +235,36 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
   const aTop=aHeading+.025;const aBottom=bHeading-.018;
   const bTop=bHeading+.012;const bBottom=contactHeading-.018;
   const columns=[
-    {key:"customer_name",values:cellRows(page,.10,.303,aTop,aBottom).map(purchaserNameFromCell)},
-    {key:"customer_salutation",values:cellRows(page,.303,.432,aTop,aBottom).map(normalizedSalutation)},
-    {key:"customer_tin",values:cellRows(page,.432,.598,aTop,aBottom).map(normalizedTin)},
-    {key:"customer_nationality",values:cellRows(page,.598,.719,aTop,aBottom).map(value=>purchaserAttribute(value,"nationality"))},
-    {key:"customer_sex",values:cellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
-    {key:"customer_race",values:cellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
-    {key:"customer_ic",values:cellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
-    {key:"customer_occupation",values:cellRows(page,.598,.915,bTop,bBottom).filter(value=>!/occupation|same as|as above/i.test(value))},
+    {key:"customer_name",values:fixedCellRows(page,.10,.303,aTop,aBottom).map(purchaserNameFromCell)},
+    {key:"customer_salutation",values:fixedCellRows(page,.303,.432,aTop,aBottom)},
+    {key:"customer_tin",values:fixedCellRows(page,.432,.598,aTop,aBottom).map(value=>value.replace(/\s+/g,"").replace(/^1G(?=\d)/i,"IG").replace(/^16(?=\d{11}$)/,"IG"))},
+    {key:"customer_nationality",values:fixedCellRows(page,.598,.719,aTop,aBottom).map(value=>purchaserAttribute(value,"nationality"))},
+    {key:"customer_sex",values:fixedCellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
+    {key:"customer_race",values:fixedCellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
+    {key:"customer_ic",values:fixedCellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
+    {key:"customer_occupation",values:fixedCellRows(page,.598,.915,bTop,bBottom)},
   ];
   for(const column of columns){
-    assignOrdinalValues(f,column.key,column.values,column.key!=="customer_name");
+    column.values.slice(0,3).forEach((value,index)=>{
+      const key=`${column.key}${suffixes[index]}`;
+      if(value&&(column.key!=="customer_name"||!f[key]))f[key]=value;
+    });
   }
   for(let index=0;index<suffixes.length;index+=1){
     const suffix=suffixes[index];const salutation=f[`customer_salutation${suffix}`]||"";
     if(!f[`customer_sex${suffix}`])f[`customer_sex${suffix}`]=/^(?:ms|mrs|mdm|puan|dati?n)/i.test(salutation)?"Female":/^(?:mr|dato|datuk|tan sri)/i.test(salutation)?"Male":"";
   }
   const contactTop=contactHeading+.022;const contactBottom=addressHeading-.018;
-  const contacts=cellRows(page,.10,.303,contactTop,contactBottom).map(value=>/(?:contact|person|name)/i.test(value)?"":value).map(value=>{
+  const contacts=fixedCellRows(page,.10,.303,contactTop,contactBottom).map(value=>/(?:contact|person|name)/i.test(value)?"":value).map(value=>{
     const compact=value.replace(/[^a-z]/gi,"").toLowerCase();const purchaser=(f.customer_name||"").replace(/[^a-z]/gi,"").toLowerCase();
     return compact.length>=5&&purchaser.includes(compact)?f.customer_name:value;
   });
-  const phones=cellRows(page,.303,.598,contactTop,contactBottom).map(value=>value.replace(/[oO]/g,"0").replace(/[iIlL]/g,"1").replace(/[^0-9+]/g,"")).map(value=>value.replace(/\D/g,"").length>=9?value:"");
-  const emails=cellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,"")).map(value=>/^[^@\s]+@[^@\s]+\.[A-Z]{2,}$/i.test(value)?value:"");
+  const phones=fixedCellRows(page,.303,.598,contactTop,contactBottom).map(value=>value.replace(/[oO]/g,"0").replace(/[iIlL]/g,"1").replace(/[^0-9+]/g,"")).map(value=>value.replace(/\D/g,"").length>=9?value:"");
+  const emails=fixedCellRows(page,.70,.93,contactTop,contactBottom).map(value=>value.replace(/\s+/g,"")).map(value=>/@/.test(value)?value:"");
   [contacts,phones,emails].forEach((values,columnIndex)=>values.slice(0,3).forEach((value,index)=>{
     if(!value)return;const key=["contact_person","customer_phone","customer_email"][columnIndex]+suffixes[index];f[key]=value;
   }));
-  const address=cellText(page,.08,.93,addressHeading+.025,.91).replace(/\bPage\s+\d+\s+of\s+\d+\b.*$/i,"").trim();
+  const address=cellText(page,.08,.93,addressHeading+.025,.96);
   if(address)f.customer_address=address;
 }
 
@@ -305,7 +279,7 @@ function parsePop(text:string,f:Record<string,string>){
   f.purchase_price=amount(after(text,["SPA Price","Purchase Price","Approved Selling Price"]));
   f.approved_selling_price=amount(after(text,["Approved Selling Price"]));f.additional_revenue=amount(after(text,["Additional Revenue"]));f.repeat_buyer_discount=amount(after(text,["Repeat Buyer Discount"]));f.rebate_amount=amount(after(text,["Rebate Amount","Rebate"]));f.sale_date=date(after(text,["Proposal Date","Date"]));f.sale_reference=after(text,["POP Ref","Booking Reference","Reference"]);const staff=people(after(text,["Team Member Assisting"]));f.salesperson_name=staff[0]||"";f.pop_assisting_member_2=staff[1]||"";f.agent_company=after(text,["AGENT","Introduction By"]).replace(/^AGENT\s*/i,"");f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";f.pop_approval_date=date(text.match(/Comments?\s*\/\s*Approval[\s\S]{0,500}/i)?.[0]||"");
 }
-function parseBooking(text:string,f:Record<string,string>,pages:OcrPage[]){const names=people(after(text,["Purchaser(s)","Purchaser Name","Name of Purchaser"]));f.customer_name=names[0]||"";f.customer_name_2=names[1]||"";f.customer_name_3=names[2]||"";const ids=[...text.matchAll(/\b(\d{6}[\s-]?\d{2}[\s-]?\d{4}|[A-Z]\s*\d{8,13})\b/g)].map(x=>normalizedIdentity(x[1])).filter(Boolean);f.customer_ic=ids[0]||"";f.customer_ic_2=ids[1]||"";f.customer_ic_3=ids[2]||"";const tins=[...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(x=>normalizedTin(x[1])).filter(Boolean);f.customer_tin=tins[0]||"";f.customer_tin_2=tins[1]||"";f.customer_tin_3=tins[2]||"";f.unit_number=match(text,[/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i,/\b([AB]-\d{2}-\d{1,2})\b/i]);f.storey_number=after(text,["Storey","Floor"]);f.unit_type=after(text,["Unit Type","Type"]);f.floor_area=amount(after(text,["Floor Area","Built-up Area","Size"]));f.purchase_price=amount(after(text,["Purchase Price","Selling Price","SPA Price"]));f.car_parking_bay=after(text,["Car Parking Bay","Parking Bay","Car Park"]);f.sale_date=date(after(text,["Booking Date","Offer To Purchase Date","Date"]));f.customer_address=after(text,["Correspondence Address","Address"]);f.customer_nationality=purchaserAttribute(after(text,["Nationality"]),"nationality");f.customer_sex=purchaserAttribute(after(text,["Sex"]),"sex");f.customer_race=purchaserAttribute(after(text,["Race"]),"race");applyCoverParticulars(pages,f);applyAppendixParticulars(pages,f);for(const suffix of ["","_2","_3"]){if(/malay/i.test(f[`customer_race${suffix}`]||""))f[`bumi_status${suffix}`]="Yes";}const phone=match(text,[/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);if(phone&&!f.customer_phone)f.customer_phone=phone;const email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);if(email&&!f.customer_email)f.customer_email=email;f.salesperson_name=after(text,["Sales Personnel","Salesperson","Sales Consultant"]);f.agent_company=after(text,["Agency","Agent Company"]);f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";}
+function parseBooking(text:string,f:Record<string,string>,pages:OcrPage[]){const names=people(after(text,["Purchaser(s)","Purchaser Name","Name of Purchaser"]));f.customer_name=names[0]||"";f.customer_name_2=names[1]||"";f.customer_name_3=names[2]||"";const ids=[...text.matchAll(/\b(\d{6}[\s-]?\d{2}[\s-]?\d{4}|[A-Z]\s*\d{8,13})\b/g)].map(x=>normalizedIdentity(x[1]));f.customer_ic=ids[0]||"";f.customer_ic_2=ids[1]||"";f.customer_ic_3=ids[2]||"";const tins=[...text.matchAll(/\b(?:TIN|Tax Identification(?: No)?)\s*[:.-]?\s*([A-Z0-9-]{8,16})/gi)].map(x=>x[1]);f.customer_tin=tins[0]||"";f.customer_tin_2=tins[1]||"";f.customer_tin_3=tins[2]||"";f.unit_number=match(text,[/\b([AB]-\d{2}-(?:\d{2}|\dA|\d-?A))\b/i,/\b([AB]-\d{2}-\d{1,2})\b/i]);f.storey_number=after(text,["Storey","Floor"]);f.unit_type=after(text,["Unit Type","Type"]);f.floor_area=amount(after(text,["Floor Area","Built-up Area","Size"]));f.purchase_price=amount(after(text,["Purchase Price","Selling Price","SPA Price"]));f.car_parking_bay=after(text,["Car Parking Bay","Parking Bay","Car Park"]);f.sale_date=date(after(text,["Booking Date","Offer To Purchase Date","Date"]));f.customer_address=after(text,["Correspondence Address","Address"]);f.customer_nationality=purchaserAttribute(after(text,["Nationality"]),"nationality");f.customer_sex=purchaserAttribute(after(text,["Sex"]),"sex");f.customer_race=purchaserAttribute(after(text,["Race"]),"race");applyAppendixParticulars(pages,f);if(/malay/i.test(f.customer_race))f.bumi_status="Yes";const phone=match(text,[/(?:Mobile|Tel(?:ephone)?|Contact)\s*(?:No\.?)?\s*[:.-]?\s*(\+?6?0?1\d[\d -]{7,12})/i]);if(phone)f.customer_phone=phone;const email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);if(email)f.customer_email=email;f.salesperson_name=after(text,["Sales Personnel","Salesperson","Sales Consultant"]);f.agent_company=after(text,["Agency","Agent Company"]);f.purchaser_type=/sdn\.?\s*bhd|berhad|enterprise|company/i.test(f.customer_name)?"Company":"Individual";}
 function parseFee(text:string,f:Record<string,string>){const amounts=[...text.matchAll(/\bRM\s*([0-9][0-9,]*(?:[.]\d{1,2})?)/gi)].map(x=>Number(x[1].replace(/,/g,""))).filter(x=>Number.isFinite(x)&&x>0);f.booking_fee=amounts.length?Math.max(...amounts).toFixed(2):"";f.sale_date=date(after(text,["Date","Tarikh"]))||date(text);f.payment_method=/cheque|cek|bayar/i.test(text)?"Cheque":/transfer|duitnow|ibg/i.test(text)?"Bank transfer":"";f.payment_reference=after(text,["Cheque No","Check No","Reference No","Transaction ID"])||match(text,[/\b(?:cheque|check)\s*(?:no\.?|number)?\s*[:.-]?\s*(\d{4,12})/i]);}
 function parseNamecard(text:string,f:Record<string,string>){f.agent_email=match(text,[/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/i]);f.agent_mobile=match(text,[/(\+?6?0?1\d[\d -]{7,12})/]);f.agent_company=after(text,["Company","Agency"]);f.agent_name=after(text,["Name"]);f.agent_designation=after(text,["Designation","Position"]);f.agent_address=after(text,["Address"]);}
 function parseDirectors(text:string,f:Record<string,string>){const names=[...text.matchAll(/(?:Director|Name)\s*(?:1|2)?\s*[:.-]?\s*([A-Z][A-Z ,.'-]{3,80})/gi)].map(x=>clean(x[1]));f.director_1_name=names[0]||"";f.director_2_name=names[1]||"";const emails=[...text.matchAll(/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/gi)].map(x=>x[1]);f.director_1_email=emails[0]||"";f.director_2_email=emails[1]||"";const phones=[...text.matchAll(/(\+?6?0?1\d[\d -]{7,12})/g)].map(x=>clean(x[1]));f.director_1_mobile=phones[0]||"";f.director_2_mobile=phones[1]||"";}
