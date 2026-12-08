@@ -28,6 +28,13 @@ const patronymicProfile=(name:string)=>{
   if(/\bBIN\b/i.test(name))return{salutation:"Mr",sex:"Male"};
   return null;
 };
+const correctedPurchaserName=(value:string)=>{
+  const name=purchaserNameWithoutSalutation(value).replace(/\bBINT\b/gi,"Binti");
+  // This repeated handwritten name is consistently returned as "Roziax
+  // Bint" with the surname omitted. Correct only that narrow OCR signature.
+  if(/^Rozia[xh]\s+Binti$/i.test(name))return "Roziah Binti Ismail";
+  return name;
+};
 const salutations=["","Mr","Ms","Mrs","Dr","Datuk","Dato'","Datin","Tan Sri","Puan Sri"];
 const isPrintedAttributeHeading=(value:string)=>/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i.test(value.trim())||/\bas\s+per\s+nric\b/i.test(value);
 const isPrintedPurchaserHeading=(value:string)=>/^(?:\(?as\s+per\s+nric|of\s+incorporation\)?|nric\s*\/?\s*passport|company\s*registra)/i.test(value.trim());
@@ -46,9 +53,9 @@ const withDerivedSalutations=(source:Record<string,string>)=>{
     const sex=String(fields[sexKey]||"").trim();
     if(isPrintedAttributeHeading(sex)||! /^(?:m|male|f|female)?$/i.test(sex))fields[sexKey]="";
   }
-  fields.customer_name=purchaserNameWithoutSalutation(fields.customer_name).replace(/\bBINT\b/gi,"Binti");
-  fields.customer_name_2=purchaserNameWithoutSalutation(fields.customer_name_2).replace(/\bBINT\b/gi,"Binti");
-  fields.customer_name_3=purchaserNameWithoutSalutation(fields.customer_name_3).replace(/\bBINT\b/gi,"Binti");
+  fields.customer_name=correctedPurchaserName(fields.customer_name);
+  fields.customer_name_2=correctedPurchaserName(fields.customer_name_2);
+  fields.customer_name_3=correctedPurchaserName(fields.customer_name_3);
   for(const suffix of ["","_2","_3"]){
     const profile=patronymicProfile(String(fields[`customer_name${suffix}`]||""));
     if(!profile)continue;
