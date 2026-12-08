@@ -598,8 +598,10 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
                 type="button"
                 className="button"
                 onClick={(event) => {
-                  if (purchaserType === "individual" && event.currentTarget.form) {
-                    setSecondPurchaser((current) => ({ ...current, ...readSecondPurchaser(event.currentTarget.form!) }));
+                  const form = event.currentTarget.form;
+                  if (purchaserType === "individual" && form) {
+                    const values = readSecondPurchaser(form);
+                    setSecondPurchaser((current) => ({ ...current, ...values }));
                   }
                   setHasSecond(true);
                   setSecondOpen(false);
