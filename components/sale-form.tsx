@@ -142,8 +142,8 @@ const detailsByUnit: Record<string, { floorArea: number; unitType: string; parki
   "B-3A-04": { floorArea: 1894, unitType: "H1", parkingBay: "LG4 72, 73" },
 };
 const detailsForUnit = (unit: string) => detailsByUnit[unit.trim().toUpperCase()];
-const keepSecondPurchaser = (form: HTMLFormElement) =>
-  [
+const readSecondPurchaser = (form: HTMLFormElement) =>
+  Object.fromEntries([
     "customer_salutation_2",
     "customer_name_2",
     "customer_ic_2",
@@ -157,23 +157,13 @@ const keepSecondPurchaser = (form: HTMLFormElement) =>
     "customer_phone_2",
     "customer_email_2",
     "customer_address_2",
-  ].forEach((name) => {
+  ].map((name) => {
     const input = form.querySelector(`.purchaser-modal [name="${name}"]`) as
       | HTMLInputElement
       | HTMLSelectElement
       | null;
-    if (!input) return;
-    const previous = form.querySelector(
-      `input[type="hidden"][data-second-field="${name}"]`,
-    );
-    if (previous) previous.remove();
-    const hidden = document.createElement("input");
-    hidden.type = "hidden";
-    hidden.name = name;
-    hidden.value = input.value;
-    hidden.dataset.secondField = name;
-    form.appendChild(hidden);
-  });
+    return [name, input?.value || ""];
+  }));
 
 export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", popSource = "manual" }: Props) {
   const router = useRouter();
@@ -187,6 +177,10 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
     const value = state.fields?.[key] ?? sale?.[key] ?? initialValues?.[key] ?? "";
     return typeof value === "boolean" ? String(value) : value;
   };
+  const [secondPurchaser, setSecondPurchaser] = useState<Record<string, string>>(() =>
+    Object.fromEntries(secondPurchaserFields.map((key) => [key, String(v(key) || "")])),
+  );
+  const v2 = (key: keyof Sale) => secondPurchaser[key] ?? String(v(key) || "");
   const [companyDirector2, setCompanyDirector2] = useState({
     name: String(v("contact_person_2") || ""),
     designation: String(v("customer_occupation_2") || ""),
@@ -194,7 +188,7 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
     email: String(v("customer_email_2") || ""),
   });
   const salutation1=derivedSalutation(v("customer_salutation"),v("customer_sex"));
-  const salutation2=derivedSalutation(v("customer_salutation_2"),v("customer_sex_2"));
+  const salutation2=derivedSalutation(v2("customer_salutation_2"),v2("customer_sex_2"));
   const entryMode = sale ? (sale.status === "draft" ? "pop" : "booking") : mode ?? "booking";
   const agencySource = sale ?? initialValues ?? {};
   const storedAgency = { ...agencyDetailsForSale(agencySource), company: agencyCompanyForSale(agencySource) };
@@ -413,21 +407,21 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
             <RecordedField label="Mobile number" value={companyDirector2.mobile} />
             <RecordedField label="Email" value={companyDirector2.email} />
             </> : <>
-            {secondPurchaserFields.map((name) => <input key={name} type="hidden" name={name} value={name==="customer_salutation_2"?salutation2:String(v(name) || "")} data-second-field={name} readOnly />)}
+            {secondPurchaserFields.map((name) => <input key={name} type="hidden" name={name} value={name==="customer_salutation_2"?salutation2:v2(name)} data-second-field={name} readOnly />)}
             <RecordedField label="Salutation" value={salutation2} />
-            <RecordedField label="Full name" value={v("customer_name_2")} />
-            <RecordedField label="IC / Passport / Company No." value={v("customer_ic_2")} />
-            <RecordedField label="TIN number" value={v("customer_tin_2")} />
-            <RecordedField label="Nationality" value={v("customer_nationality_2")} />
-            <RecordedField label="Sex" value={v("customer_sex_2")} />
-            <RecordedField label="Race" value={v("customer_race_2")} />
-            <RecordedField label="Bumiputera status" value={v("bumi_status_2") === "true" ? "Yes" : v("bumi_status_2") === "false" ? "No" : "—"} />
-            <RecordedField label="Occupation" value={v("customer_occupation_2")} />
-            <RecordedField label="Contact person" value={v("contact_person_2")} />
-            <RecordedField label="Mobile number" value={v("customer_phone_2")} />
-            <RecordedField label="Email" value={v("customer_email_2")} />
-            {String(v("customer_address_2") || "").trim() && String(v("customer_address_2") || "").trim().toLowerCase() !== String(v("customer_address") || "").trim().toLowerCase() &&
-              <RecordedField label="Correspondence address" value={v("customer_address_2")} wide />}
+            <RecordedField label="Full name" value={v2("customer_name_2")} />
+            <RecordedField label="IC / Passport / Company No." value={v2("customer_ic_2")} />
+            <RecordedField label="TIN number" value={v2("customer_tin_2")} />
+            <RecordedField label="Nationality" value={v2("customer_nationality_2")} />
+            <RecordedField label="Sex" value={v2("customer_sex_2")} />
+            <RecordedField label="Race" value={v2("customer_race_2")} />
+            <RecordedField label="Bumiputera status" value={v2("bumi_status_2") === "true" ? "Yes" : v2("bumi_status_2") === "false" ? "No" : "—"} />
+            <RecordedField label="Occupation" value={v2("customer_occupation_2")} />
+            <RecordedField label="Contact person" value={v2("contact_person_2")} />
+            <RecordedField label="Mobile number" value={v2("customer_phone_2")} />
+            <RecordedField label="Email" value={v2("customer_email_2")} />
+            {v2("customer_address_2").trim() && v2("customer_address_2").trim().toLowerCase() !== String(v("customer_address") || "").trim().toLowerCase() &&
+              <RecordedField label="Correspondence address" value={v2("customer_address_2")} wide />}
             </>}
             <div className="field">
               <label>{purchaserType === "company" ? "Director record" : "Purchaser 2 details"}</label>
@@ -530,27 +524,27 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
               <Field
                 name="customer_name_2"
                 label="Purchaser 2 full name"
-                defaultValue={v("customer_name_2")}
+                defaultValue={v2("customer_name_2")}
               />
               <Field
                 name="customer_ic_2"
                 label="Purchaser 2 IC / Passport / Company No."
-                defaultValue={v("customer_ic_2")}
+                defaultValue={v2("customer_ic_2")}
               />
               <Field
                 name="customer_tin_2"
                 label="TIN number"
-                defaultValue={v("customer_tin_2")}
+                defaultValue={v2("customer_tin_2")}
               />
               <Field
                 name="customer_nationality_2"
                 label="Nationality"
-                defaultValue={v("customer_nationality_2")}
+                defaultValue={v2("customer_nationality_2")}
               />
               <Select
                 name="customer_sex_2"
                 label="Sex"
-                value={v("customer_sex_2")}
+                value={v2("customer_sex_2")}
                 options={[
                   ["Female", "Female"],
                   ["Male", "Male"],
@@ -559,12 +553,12 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
               <Field
                 name="customer_race_2"
                 label="Race"
-                defaultValue={v("customer_race_2")}
+                defaultValue={v2("customer_race_2")}
               />
               <Select
                 name="bumi_status_2"
                 label="Bumiputera status"
-                value={v("bumi_status_2")}
+                value={v2("bumi_status_2")}
                 options={[
                   ["true", "Yes"],
                   ["false", "No"],
@@ -573,29 +567,29 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
               <Field
                 name="customer_occupation_2"
                 label="Occupation"
-                defaultValue={v("customer_occupation_2")}
+                defaultValue={v2("customer_occupation_2")}
               />
               <Field
                 name="contact_person_2"
                 label="Contact person"
-                defaultValue={v("contact_person_2")}
+                defaultValue={v2("contact_person_2")}
               />
               <Field
                 name="customer_phone_2"
                 label="Mobile number"
-                defaultValue={v("customer_phone_2")}
+                defaultValue={v2("customer_phone_2")}
               />
               <Field
                 name="customer_email_2"
                 label="Email"
                 type="email"
-                defaultValue={v("customer_email_2")}
+                defaultValue={v2("customer_email_2")}
               />
               <Field
                 name="customer_address_2"
                 label="Correspondence address"
                 wide
-                defaultValue={v("customer_address_2")}
+                defaultValue={v2("customer_address_2")}
               />
               </>}
             </div>
@@ -604,7 +598,9 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
                 type="button"
                 className="button"
                 onClick={(event) => {
-                  if (purchaserType === "individual" && event.currentTarget.form) keepSecondPurchaser(event.currentTarget.form);
+                  if (purchaserType === "individual" && event.currentTarget.form) {
+                    setSecondPurchaser((current) => ({ ...current, ...readSecondPurchaser(event.currentTarget.form!) }));
+                  }
                   setHasSecond(true);
                   setSecondOpen(false);
                 }}
