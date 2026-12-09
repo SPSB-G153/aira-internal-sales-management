@@ -132,12 +132,14 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
       const endpoint = source === "pop" ? "extract-pop-admin" : "extract-namecard-admin";
       let extracted: Extraction;
       try {
-        extracted = await readDocumentInBrowser(file, endpoint) as Extraction;
+        extracted = source === "namecard"
+          ? await readWithHostedFallback(file, endpoint)
+          : await readDocumentInBrowser(file, endpoint) as Extraction;
         const valuesRead = Object.values(extracted.fields || {}).filter((value) => value?.trim()).length;
         // A WhatsApp image can be accepted by the browser but still fail in
         // its local image decoder/OCR. Retry weak reads on the hosted reader,
         // which has its OCR model bundled with the deployed app.
-        if (valuesRead < 2) {
+        if (source !== "namecard" && valuesRead < 2) {
           const hosted = await readWithHostedFallback(file, endpoint);
           extracted = {
             ...hosted,
