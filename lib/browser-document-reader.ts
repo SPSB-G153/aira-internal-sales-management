@@ -123,42 +123,32 @@ function mergeCroppedWords(page:OcrPage,crop:OcrPage,left:number,top:number){
   for(const word of crop.words)page.words.push(relative?{...word,x0:word.x0+left,x1:word.x1+left,y0:word.y0+top,y1:word.y1+top}:word);
 }
 
-function bookingAppendixScore(page:OcrPage){
-  const compact=page.text.toUpperCase().replace(/[^A-Z]/g,"");
-  return ["APPENDIX","PROPERTYDETAILS","PURCHASERSNAME","TINNO","CORRESPONDENCEADDRESS"]
-    .filter(marker=>compact.includes(marker)).length;
-}
-
-function bookingAppendixIndex(pages:OcrPage[]){
-  let bestIndex=-1;let bestScore=0;
-  pages.forEach((page,index)=>{const score=bookingAppendixScore(page);if(score>bestScore){bestIndex=index;bestScore=score;}});
-  // Never guess that the final scan is the appendix. Some booking PDFs have
-  // the appendix in the middle and legal clauses as their final physical page.
-  return bestScore>=2?bestIndex:-1;
-}
-
 async function readText(file: File):Promise<OcrDocument> {
   const images=await imagesFrom(file);const {createWorker,OEM,PSM}=await import("tesseract.js");
   // Runs in the browser and caches its small OCR model there. No localhost
   // service, Vercel AI account, or laptop-specific setup is required.
+  let appendixDetail:{page:OcrPage;left:number;top:number}|null=null;
+  if(images.length>=5){
+    const image=images[images.length-1];const bitmap=await createImageBitmap(image);
+    const x0=.105,x1=.913,y0=.100,y1=.925;
+    const left=Math.floor(bitmap.width*x0);const top=Math.floor(bitmap.height*y0);const width=Math.ceil(bitmap.width*(x1-x0));const height=Math.ceil(bitmap.height*(y1-y0));bitmap.close();
+    // Run the ruled appendix crop before the general full-page pass. Current
+    // Tesseract browser builds can discard rectangle coordinates when a crop
+    // follows an earlier full-page recognition on the same page.
+    const detailWorker=await createWorker("eng",OEM.LSTM_ONLY);
+    try{
+      await detailWorker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
+      const result=await detailWorker.recognize(image,{rectangle:{left,top,width,height}},{text:true,tsv:true});
+      appendixDetail={page:pageFromTsv(result.data.text,result.data.tsv),left,top};
+    }finally{await detailWorker.terminate();}
+  }
   const worker=await createWorker("eng",OEM.LSTM_ONLY);
   try {
     const pages:OcrPage[]=[];
     for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}
-    const appendixIndex=bookingAppendixIndex(pages);
-    if(appendixIndex>=0){
-      const image=images[appendixIndex];const bitmap=await createImageBitmap(image);
-      const x0=.105,x1=.913,y0=.100,y1=.925;
-      const left=Math.floor(bitmap.width*x0);const top=Math.floor(bitmap.height*y0);const width=Math.ceil(bitmap.width*(x1-x0));const height=Math.ceil(bitmap.height*(y1-y0));bitmap.close();
-      // A fresh worker keeps the ruled-table crop independent from the earlier
-      // full-page recognition and preserves its rectangle coordinates.
-      const detailWorker=await createWorker("eng",OEM.LSTM_ONLY);
-      try{
-        await detailWorker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
-        const result=await detailWorker.recognize(image,{rectangle:{left,top,width,height}},{text:true,tsv:true});
-        mergeCroppedWords(pages[appendixIndex],pageFromTsv(result.data.text,result.data.tsv),left,top);
-      }finally{await detailWorker.terminate();}
-    }
+    let appendixIndex=pages.findIndex(page=>/PURCHASER.?S\s+PARTICULARS/i.test(page.text)&&/TIN\s*NO/i.test(page.text));
+    if(appendixIndex<0&&pages.length>=5)appendixIndex=pages.length-1;
+    if(appendixIndex>=0&&appendixDetail)mergeCroppedWords(pages[appendixIndex],appendixDetail.page,appendixDetail.left,appendixDetail.top);
     return{text:pages.map(page=>page.text).join("\n\n--- PAGE ---\n\n"),pages};
   }
   finally { await worker.terminate(); }
@@ -213,10 +203,11 @@ function purchaserNameFromCell(value:string){
 }
 
 function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
-  // Locate the appendix by its printed table headings. Scanned files can have
-  // their physical pages out of order, so page position is not authoritative.
-  const appendixIndex=bookingAppendixIndex(pages);
-  const page=appendixIndex>=0?pages[appendixIndex]:undefined;
+  // The completed booking-form particulars are always on the final page of
+  // the approved five-page template. Handwriting can make the printed heading
+  // unreadable even though the table cells were captured by the detail pass,
+  // so use that final page as the safe template fallback.
+  const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text))||(pages.length>=5?pages[pages.length-1]:undefined);
   if(!page||page.words.length===0)return;
   const parcelText=cellText(page,.313,.906,.110,.138);const parcel=approvedUnitFromText(parcelText)||canonicalUnitNumber(parcelText);if(parcel)f.unit_number=parcel;
   const storey=cellText(page,.313,.906,.138,.165);if(storey)f.storey_number=storey;

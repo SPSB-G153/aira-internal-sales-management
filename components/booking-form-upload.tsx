@@ -51,8 +51,25 @@ const mergeApprovedPurchaserName=(extractedValue:string,approvedValue:unknown)=>
 const salutations=["","Mr","Ms","Mrs","Dr","Datuk","Dato'","Datin","Tan Sri","Puan Sri"];
 const isPrintedAttributeHeading=(value:string)=>/^(?:sex\s*\/?\s*race|sex|race|nationality|as\s+per\s+nric|nric\s*\/?\s*passport|\(?f\s*\/\s*m\)?)/i.test(value.trim())||/\bas\s+per\s+nric\b/i.test(value);
 const isPrintedPurchaserHeading=(value:string)=>/^(?:\(?as\s+per\s+nric|of\s+incorporation\)?|nric\s*\/?\s*passport|company\s*registra)/i.test(value.trim());
-const withDerivedSalutations=(source:Record<string,string>)=>{
+const isLegalClauseText=(value:string)=>/^(?:and|\d+\s*[.)]|i\s*\/\s*we\b)|\b(?:we\s+further\s+agree|give\s+my\s*\/\s*our|consent\s+to\s+you|personal\s+data|memorandum\s+and\s+articles)\b/i.test(value.trim());
+const clearFalseSecondaryPurchasers=(source:Record<string,string>)=>{
   const fields={...source};
+  const attributes=["name","ic","salutation","tin","nationality","sex","race","occupation","address","phone","email"];
+  for(const suffix of ["_2","_3"]){
+    const name=String(fields[`customer_name${suffix}`]||"").trim();
+    const identity=String(fields[`customer_ic${suffix}`]||"").replace(/\s/g,"");
+    const nameWords=name.match(/\p{L}+/gu)||[];
+    const plausibleName=nameWords.length>=2&&!isPrintedPurchaserHeading(name)&&!isLegalClauseText(name);
+    const plausibleIdentity=/^(?:\d{6}-?\d{2}-?\d{4}|[A-Z]{1,2}\d{6,12})$/i.test(identity);
+    if(plausibleName||plausibleIdentity)continue;
+    for(const attribute of attributes)fields[`customer_${attribute}${suffix}`]="";
+    fields[`bumi_status${suffix}`]="";
+    fields[`contact_person${suffix}`]="";
+  }
+  return fields;
+};
+const withDerivedSalutations=(source:Record<string,string>)=>{
+  const fields=clearFalseSecondaryPurchasers(source);
   for(const suffix of ["","_2","_3"]){
     const nameKey=`customer_name${suffix}`;
     const identityKey=`customer_ic${suffix}`;
