@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/tenancy";
 import { parseNamecardText } from "@/lib/namecard-parser";
+import { popApprovalDate } from "@/lib/pop-approval-date";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -148,8 +149,7 @@ function parsePop(text: string, fields: Record<string, string>) {
   const agentLine = valueAfter(text, ["AGENT", "Introduction By"]);
   fields.agent_company = agentLine.replace(/^AGENT\s*/i, "").trim();
   fields.purchaser_type = /sdn\.?\s*bhd|berhad|enterprise|company/i.test(fields.customer_name) ? "Company" : "Individual";
-  const approvalArea = text.match(/Comments?\s*\/\s*Approval[\s\S]{0,500}/i)?.[0] || "";
-  fields.pop_approval_date = dateValue(approvalArea);
+  fields.pop_approval_date = popApprovalDate(text, fields.sale_date);
 }
 
 function parseBooking(text: string, fields: Record<string, string>) {
