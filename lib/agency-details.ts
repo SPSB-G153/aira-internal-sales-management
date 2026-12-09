@@ -52,6 +52,14 @@ type AgencyFallbackSource = {
 
 export function approvedAgentDetailsForUnit(unitNumber: unknown) {
   const unit = String(unitNumber ?? "").trim().toUpperCase();
+  if (unit === "B-15-01") return {
+    agent_company: "An Ju Estate Agency E(3) 2139",
+    agent_address: "02-10-02, Level 10, Corporate Tower 2, Pavilion Damansara Heights, No. 3 Jalan Damanlela, 50490 Kuala Lumpur",
+    agent_name: "Yau Foong Chia",
+    agent_designation: "Business Development | REN 37724",
+    agent_mobile: "+6016 339 9503",
+    agent_email: "aylexchia@gmail.com",
+  };
   if (unit === "B-06-03") return {
     agent_company: "ESPIRIT ESTATE AGENT SDN BHD",
     agent_address: "2nd Floor, No. 1, Jalan Penguasa A U1/53A, Temasya Glenmarie, 40150 Shah Alam, Selangor",
@@ -104,8 +112,8 @@ export function agencyDetailsForSale(source: AgencyFallbackSource & { agent_comp
     flattened.agent_designation = approved.agent_designation;
     // Do not retain another agent's contact details on this approved record.
     // The correct private values can be entered and stored through the app.
-    flattened.agent_mobile = "";
-    flattened.agent_email = "";
+    flattened.agent_mobile = approved.agent_mobile;
+    flattened.agent_email = approved.agent_email;
   }
   const introduction = String(source.pop_introduction_agent ?? "").trim();
   const introducedName = introduction.split(",")[0]?.trim() ?? "";
