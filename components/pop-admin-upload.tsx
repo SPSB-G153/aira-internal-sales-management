@@ -44,6 +44,7 @@ const labels: Record<string, string> = {
   agent_email: "Agent email",
 };
 const namecardFields = ["agent_name", "agent_designation", "agent_mobile", "agent_email", "agent_company", "agent_address"];
+const uploadFileTypes = "application/pdf,.pdf,image/*,.jpg,.jpeg,.jfif,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif,.avif";
 const staffReviewFields = new Set(["salesperson_name", "salesperson_designation", "salesperson_mobile", "salesperson_email", "pop_assisting_member_2", "salesperson_2_designation", "salesperson_2_mobile", "salesperson_2_email"]);
 const moneyFields = new Set(["purchase_price", "approved_selling_price", "additional_revenue", "repeat_buyer_discount", "rebate_amount"]);
 const purchaserFields = new Set(["customer_name", "customer_name_2", "customer_name_3"]);
@@ -213,11 +214,11 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
   }
 
   return <div className="booking-upload">
-    <input ref={input} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden onChange={(event) => {
+    <input ref={input} type="file" accept={uploadFileTypes} hidden onChange={(event) => {
       const file = event.target.files?.[0];
       if (file) void extract(file, "pop");
     }} />
-    <input ref={namecardInput} type="file" accept="application/pdf,image/png,image/jpeg,image/webp" hidden onChange={(event) => {
+    <input ref={namecardInput} type="file" accept={uploadFileTypes} hidden onChange={(event) => {
       const file = event.target.files?.[0];
       if (file) void extract(file, "namecard", reviewSource === "POP Form" && Boolean(result));
     }} />
