@@ -6,6 +6,7 @@ import { profileForSalesPersonnel } from "@/lib/sales-personnel";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
 import { approvedAgentDetailsForUnit } from "@/lib/agency-details";
 import { readDocumentInBrowser } from "@/lib/browser-document-reader";
+import { privateReaderUrl } from "@/lib/private-reader";
 import { canonicalUnitNumber, detailsForUnit } from "@/lib/unit-details";
 
 export type PopAdminFields = Record<string, string>;
@@ -45,6 +46,15 @@ const labels: Record<string, string> = {
 };
 const namecardFields = ["agent_name", "agent_designation", "agent_mobile", "agent_email", "agent_company", "agent_address"];
 const uploadFileTypes = "application/pdf,.pdf,image/*,.jpg,.jpeg,.jfif,.png,.gif,.webp,.bmp,.tif,.tiff,.heic,.heif,.avif";
+
+async function readWithHostedFallback(file: File, endpoint: string): Promise<Extraction> {
+  const body = new FormData();
+  body.set("file", file, file.name);
+  const response = await fetch(`${privateReaderUrl()}/${endpoint}`, { method: "POST", body });
+  const data = await response.json() as Extraction & { detail?: string };
+  if (!response.ok) throw new Error(data.detail || "The hosted document reader could not read this image.");
+  return data;
+}
 const staffReviewFields = new Set(["salesperson_name", "salesperson_designation", "salesperson_mobile", "salesperson_email", "pop_assisting_member_2", "salesperson_2_designation", "salesperson_2_mobile", "salesperson_2_email"]);
 const moneyFields = new Set(["purchase_price", "approved_selling_price", "additional_revenue", "repeat_buyer_discount", "rebate_amount"]);
 const purchaserFields = new Set(["customer_name", "customer_name_2", "customer_name_3"]);
@@ -120,7 +130,24 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
     setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"}…`);
     try {
       const endpoint = source === "pop" ? "extract-pop-admin" : "extract-namecard-admin";
-      const extracted = await readDocumentInBrowser(file, endpoint) as Extraction;
+      let extracted: Extraction;
+      try {
+        extracted = await readDocumentInBrowser(file, endpoint) as Extraction;
+        const valuesRead = Object.values(extracted.fields || {}).filter((value) => value?.trim()).length;
+        // A WhatsApp image can be accepted by the browser but still fail in
+        // its local image decoder/OCR. Retry weak reads on the hosted reader,
+        // which has its OCR model bundled with the deployed app.
+        if (valuesRead < 2) {
+          const hosted = await readWithHostedFallback(file, endpoint);
+          extracted = {
+            ...hosted,
+            fields: { ...extracted.fields, ...Object.fromEntries(Object.entries(hosted.fields || {}).filter(([, value]) => value?.trim())) },
+            warnings: [...(extracted.warnings || []), ...(hosted.warnings || [])],
+          };
+        }
+      } catch {
+        extracted = await readWithHostedFallback(file, endpoint);
+      }
       if (source === "pop") {
         extracted.fields = formatReviewFields(extracted.fields);
         extracted.fields.project_name = extracted.fields.project_name?.trim() || "Aira Residence";
