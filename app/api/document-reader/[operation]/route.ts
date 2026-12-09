@@ -91,33 +91,6 @@ function splitPeople(value: string) {
     .filter(name => name.length > 2);
 }
 
-async function enhancedNamecardImages(bytes: Buffer) {
-  const sharp = (await import("sharp")).default;
-  const base = sharp(bytes).rotate().flatten({ background: "#ffffff" });
-  const metadata = await base.metadata();
-  const width = metadata.width || 1;
-  const height = metadata.height || 1;
-  const { data, info } = await base.clone().grayscale().raw().toBuffer({ resolveWithObject: true });
-  let top = 0;
-  for (let y = 0; y < info.height; y += 1) {
-    let bright = 0;
-    for (let x = 0; x < info.width; x += 1) if (data[y * info.width + x] > 170) bright += 1;
-    if (bright / info.width > 0.55) { top = y; break; }
-  }
-  if (top > height * 0.35) top = 0;
-  const cardHeight = height - top;
-  const card = base.clone().extract({ left: 0, top, width, height: cardHeight });
-  const enhanced = await card.clone()
-    .resize({ width: Math.min(Math.max(width * 3, 1800), 3400), withoutEnlargement: false })
-    .grayscale().normalize().sharpen({ sigma: 0.9 }).png().toBuffer();
-  const personalLeft = Math.round(width * 0.44);
-  const personal = await card.clone()
-    .extract({ left: personalLeft, top: 0, width: width - personalLeft, height: Math.max(1, Math.round(cardHeight * 0.58)) })
-    .resize({ width: Math.min(Math.max((width - personalLeft) * 6, 1800), 3500), withoutEnlargement: false })
-    .grayscale().normalize().sharpen({ sigma: 0.9 }).png().toBuffer();
-  return [enhanced, personal];
-}
-
 async function documentText(file: File, operation = "") {
   const bytes = Buffer.from(await file.arrayBuffer());
   const images: Buffer[] = [];
@@ -130,12 +103,10 @@ async function documentText(file: File, operation = "") {
     } finally {
       await doc.destroy();
     }
-  } else if (operation === "extract-namecard-admin") {
-    images.push(...await enhancedNamecardImages(bytes));
   } else {
     images.push(bytes);
   }
-  const { createWorker, OEM, PSM } = await import("tesseract.js");
+  const { createWorker, OEM } = await import("tesseract.js");
   // Bundle the English model with the deployment. This avoids any runtime
   // download and keeps document reading independent from third-party billing
   // or a service running on the user's laptop.
@@ -144,14 +115,7 @@ async function documentText(file: File, operation = "") {
   const worker = await createWorker("eng", OEM.LSTM_ONLY, { langPath: eng.langPath, gzip: eng.gzip });
   try {
     const pages: string[] = [];
-    for (let index = 0; index < images.length; index += 1) {
-      if (operation === "extract-namecard-admin") {
-        await worker.setParameters({
-          tessedit_pageseg_mode: index === 0 ? PSM.AUTO : PSM.SINGLE_BLOCK,
-          preserve_interword_spaces: "1",
-        });
-      }
-      const image = images[index];
+    for (const image of images) {
       const result = await worker.recognize(image);
       pages.push(result.data.text);
     }
