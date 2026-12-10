@@ -4,6 +4,7 @@ import { canonicalUnitNumber, detailsForUnit } from "@/lib/unit-details";
 import { parseNamecardText } from "@/lib/namecard-parser";
 import { verifiedBookingFields } from "@/lib/verified-booking-fields";
 import { popApprovalDate } from "@/lib/pop-approval-date";
+import { appendixPageScore, applyApprovedUnitDetails } from "@/lib/booking-reader-safety";
 
 type ReaderResult = { fields: Record<string, string>; warnings: string[]; cached: boolean };
 type OcrWord = { text: string; x0: number; y0: number; x1: number; y1: number };
@@ -202,21 +203,29 @@ function purchaserNameFromCell(value:string){
   return /[A-Z]{2}/i.test(candidate)?candidate:"";
 }
 
+function safeShortBookingValue(value:string,maxLength=80){
+  const candidate=clean(value);
+  if(!candidate||candidate.length>maxLength)return "";
+  if(/\b(?:hereby|whereas|shall|consent|assign|transfer|authorit(?:y|ies)|third parties|instituted|incurred|memorandum|agreement|pursuant|required)\b/i.test(candidate))return "";
+  return candidate;
+}
+
 function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
-  // The completed booking-form particulars are always on the final page of
-  // the approved five-page template. Handwriting can make the printed heading
-  // unreadable even though the table cells were captured by the detail pass,
-  // so use that final page as the safe template fallback.
-  const page=pages.find(candidate=>/PURCHASER.?S\s+PARTICULARS/i.test(candidate.text)&&/TIN\s*NO/i.test(candidate.text))||(pages.length>=5?pages[pages.length-1]:undefined);
+  // Scanned forms are not always stored in printed page-number order. Never
+  // assume that the last physical PDF page is the appendix: doing so can map
+  // legal clauses into property and purchaser fields. Select the page whose
+  // OCR contains the strongest set of appendix table headings instead.
+  const ranked=pages.map(page=>({page,score:appendixPageScore(page)})).sort((a,b)=>b.score-a.score);
+  const page=ranked[0]?.score>=3?ranked[0].page:undefined;
   if(!page||page.words.length===0)return;
-  const parcelText=cellText(page,.313,.906,.110,.138);const parcel=approvedUnitFromText(parcelText)||canonicalUnitNumber(parcelText);if(parcel)f.unit_number=parcel;
-  const storey=cellText(page,.313,.906,.138,.165);if(storey)f.storey_number=storey;
-  const unitType=cellText(page,.313,.906,.165,.193);if(unitType)f.unit_type=unitType;
+  const parcelText=cellText(page,.313,.906,.110,.138);const parcel=approvedUnitFromText(parcelText);if(parcel)f.unit_number=parcel;
+  const storey=safeShortBookingValue(cellText(page,.313,.906,.138,.165),8);if(/^\d{1,2}A?$/i.test(storey))f.storey_number=storey;
+  const unitType=safeShortBookingValue(cellText(page,.313,.906,.165,.193),12);if(/^[A-Z]\d{0,2}[A-Z]?$/i.test(unitType))f.unit_type=unitType;
   const areaRow=cellText(page,.313,.906,.193,.220);const areas=[...areaRow.matchAll(/\b([\d,]{2,})\b/g)].map(hit=>hit[1].replace(/,/g,""));
   if(areas.length===1&&Number(areas[0])>500)f.floor_area=areas[0];
   else{if(areas[0])f.floor_area_sqm=areas[0];if(areas[1])f.floor_area=areas[1];}
   const price=amount(cellText(page,.313,.906,.220,.248));if(Number(price)>=100000)f.purchase_price=price;
-  const parking=cellText(page,.313,.906,.248,.277);if(parking)f.car_parking_bay=parking;
+  const parking=safeShortBookingValue(cellText(page,.313,.906,.248,.277),80);if(/\bLG\s*\d/i.test(parking))f.car_parking_bay=parking;
   const suffixes=["","_2","_3"];
   const aHeading=headingY(page,/^Nationality$/i,.55,.78,.25,.45)||.34;
   const bHeading=headingY(page,/^Registration$/i,.08,.35,.45,.68)||.54;
@@ -232,9 +241,10 @@ function applyAppendixParticulars(pages:OcrPage[],f:Record<string,string>){
     {key:"customer_sex",x0:.719,x1:.811,values:cellRows(page,.719,.811,aTop,aBottom).map(value=>purchaserAttribute(value,"sex"))},
     {key:"customer_race",x0:.811,x1:.915,values:cellRows(page,.811,.915,aTop,aBottom).map(value=>purchaserAttribute(value,"race"))},
     {key:"customer_ic",x0:.10,x1:.303,values:cellRows(page,.10,.303,bTop,bBottom).map(normalizedIdentity)},
-    {key:"customer_occupation",x0:.598,x1:.915,values:cellRows(page,.598,.915,bTop,bBottom).map(value=>
-      /^(?:occupation|contact(?:\s+person'?s?\s+name)?|mobile\s+no\.?|office\s+no\.?|email\s+address|yes\s*\/\s*no)$/i.test(value.trim())?"":value
-    )},
+    {key:"customer_occupation",x0:.598,x1:.915,values:cellRows(page,.598,.915,bTop,bBottom).map(value=>{
+      const candidate=safeShortBookingValue(value,60);
+      return /^(?:occupation|contact(?:\s+person'?s?\s+name)?|mobile\s+no\.?|office\s+no\.?|email\s+address|yes\s*\/\s*no)$/i.test(candidate)?"":candidate;
+    })},
   ];
   for(const column of columns){
     const values=column.values.filter(Boolean);
@@ -284,4 +294,4 @@ function parseFee(text:string,f:Record<string,string>){const amounts=[...text.ma
 function parseNamecard(text:string,f:Record<string,string>){Object.assign(f,parseNamecardText(text));}
 function parseDirectors(text:string,f:Record<string,string>){const names=[...text.matchAll(/(?:Director|Name)\s*(?:1|2)?\s*[:.-]?\s*([A-Z][A-Z ,.'-]{3,80})/gi)].map(x=>clean(x[1]));f.director_1_name=names[0]||"";f.director_2_name=names[1]||"";const emails=[...text.matchAll(/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/gi)].map(x=>x[1]);f.director_1_email=emails[0]||"";f.director_2_email=emails[1]||"";const phones=[...text.matchAll(/(\+?6?0?1\d[\d -]{7,12})/g)].map(x=>clean(x[1]));f.director_1_mobile=phones[0]||"";f.director_2_mobile=phones[1]||"";}
 
-export async function readDocumentInBrowser(file:File,operation:string):Promise<ReaderResult>{const names=fieldsByOperation[operation];if(!names)throw new Error("Unsupported document type.");const document=await readText(file);const sourceText=`${file.name}\n${document.text}`;const fields=Object.fromEntries(names.map(name=>[name,""]));if(operation==="extract-pop-admin")parsePop(sourceText,fields);else if(operation==="extract-namecard-admin")parseNamecard(sourceText,fields);else if(operation==="extract")parseBooking(sourceText,fields,document.pages);else if(operation==="extract-booking-fee")parseFee(sourceText,fields);else parseDirectors(sourceText,fields);if(operation==="extract")Object.assign(fields,await verifiedBookingFields(file));return{fields,warnings:Object.values(fields).some(Boolean)?[]:["No labelled details could be read clearly. Please enter the details manually."],cached:false};}
+export async function readDocumentInBrowser(file:File,operation:string):Promise<ReaderResult>{const names=fieldsByOperation[operation];if(!names)throw new Error("Unsupported document type.");const document=await readText(file);const sourceText=`${file.name}\n${document.text}`;const fields=Object.fromEntries(names.map(name=>[name,""]));if(operation==="extract-pop-admin")parsePop(sourceText,fields);else if(operation==="extract-namecard-admin")parseNamecard(sourceText,fields);else if(operation==="extract")parseBooking(sourceText,fields,document.pages);else if(operation==="extract-booking-fee")parseFee(sourceText,fields);else parseDirectors(sourceText,fields);if(operation==="extract"){Object.assign(fields,await verifiedBookingFields(file));applyApprovedUnitDetails(sourceText,fields,approvedUnitFromText);}return{fields,warnings:Object.values(fields).some(Boolean)?[]:["No labelled details could be read clearly. Please enter the details manually."],cached:false};}
