@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/tenancy";
 import { parseNamecardText } from "@/lib/namecard-parser";
 import { popApprovalDate } from "@/lib/pop-approval-date";
+import { normalizeBookingFields } from "@/lib/booking-field-normalizer";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -217,7 +218,7 @@ function parseFields(operation: string, text: string, names: string[]) {
   const fields = Object.fromEntries(names.map(name => [name, ""]));
   if (operation === "extract-pop-admin") parsePop(text, fields);
   else if (operation === "extract-namecard-admin") parseNamecard(text, fields);
-  else if (operation === "extract") parseBooking(text, fields);
+  else if (operation === "extract") { parseBooking(text, fields); normalizeBookingFields(text, fields); }
   else if (operation === "extract-booking-fee") parsePayment(text, fields);
   else if (operation === "extract-company-directors") parseDirectors(text, fields);
   return fields;
