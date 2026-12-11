@@ -134,7 +134,20 @@ export function NewSaleIntake({ initialValues, bookingOnly = false }: { initialV
             buttonLabel="Upload Booking Form"
             existingPurchasers={values}
             onUseFields={(fields) => {
-              setValues((current) => ({ ...initialValues, ...current, ...bookingValues(fields) }));
+              setValues((current) => {
+                const existing = { ...initialValues, ...current } as Partial<Sale>;
+                const extracted = bookingValues(fields);
+                const companyConversion = existing.purchaser_type === "individual" && extracted.purchaser_type === "company";
+                if(companyConversion){
+                  // This remains the same sale. Only its purchaser identity is
+                  // changing, so retain the already verified payment and
+                  // administration records instead of asking for re-uploads.
+                  for(const key of ["sale_reference","sale_date","booking_fee","payment_method","payment_reference","salesperson_name","salesperson_designation","salesperson_mobile","salesperson_email","pop_assisting_member_2","agent_company","solicitor_name"] as const){
+                    if(existing[key]!==null&&existing[key]!==undefined&&existing[key]!=="")extracted[key]=existing[key] as never;
+                  }
+                }
+                return { ...existing, ...extracted };
+              });
               setMode("booking");
               setBookingSource("uploaded");
               setRevision((current) => current + 1);

@@ -148,6 +148,26 @@ export async function saveSale(_:FormState,form:FormData):Promise<FormState>{
         }
       }
     }
+    const previousSale=id?await getSale(id):null;
+    const companyConversion=previousSale?.purchaser_type==="individual"&&values.purchaser_type==="company";
+    if(companyConversion&&previousSale){
+      // An Individual -> Company amendment is not a new sale. Preserve the
+      // collected 2% payment and all existing administration/agent data.
+      Object.assign(values,{
+        sale_reference:previousSale.sale_reference,
+        sale_date:previousSale.sale_date,
+        booking_fee:previousSale.booking_fee,
+        payment_method:previousSale.payment_method,
+        payment_reference:previousSale.payment_reference,
+        salesperson_name:previousSale.salesperson_name,
+        salesperson_designation:previousSale.salesperson_designation,
+        salesperson_mobile:previousSale.salesperson_mobile,
+        salesperson_email:previousSale.salesperson_email,
+        pop_assisting_member_2:previousSale.pop_assisting_member_2,
+        agent_company:previousSale.agent_company,
+        solicitor_name:previousSale.solicitor_name,
+      });
+    }
     values.sale_reference=operationalSaleReference(values)||values.sale_reference;
     sale=id?await updateSale(id,values):await createSale(values);
     const db=await createClient();
@@ -173,10 +193,12 @@ export async function saveSale(_:FormState,form:FormData):Promise<FormState>{
     }else{
       const types:DocumentType[]=[];
       if(hasRecordedBookingPayment(sale))types.push("acceptance_letter");
-      if(hasExternalAgent(sale))types.push("agency_appointment_letter","agent_commission_letter");
-      if(bookingSource==="manual")types.unshift("booking_form");
-      if(sale.rebate_amount&&sale.rebate_amount>0)types.push("rebate_letter");
-      if(sale.inventory_required)types.push("inventory_confirmation_letter");
+      if(!companyConversion){
+        if(hasExternalAgent(sale))types.push("agency_appointment_letter","agent_commission_letter");
+        if(bookingSource==="manual")types.unshift("booking_form");
+        if(sale.rebate_amount&&sale.rebate_amount>0)types.push("rebate_letter");
+        if(sale.inventory_required)types.push("inventory_confirmation_letter");
+      }
       const rows=types.map(document_type=>({team_id:team.id,user_id:user?.id??null,sale_id:sale.id,document_type,content:{...buildDocumentSnapshot(sale,document_type),...(document_type==="booking_form"?{booking_source:"manual"}:{})},status:"generated",generated_at:generationDateFor(document_type)}));
       const{error}=await db.from("documents").upsert(rows,{onConflict:"sale_id,document_type"});if(error)throw error;
     }
