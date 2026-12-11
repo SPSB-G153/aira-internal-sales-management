@@ -41,7 +41,7 @@ export async function PUT(request:Request,{params}:{params:Promise<{id:string}>}
     if(fields.purchaser_type.toLowerCase().includes("company")){
       // The company remains the only purchaser. Any director information is
       // stored in contact_person(_2), never as another purchaser identity.
-      for(const name of ["customer_name_2","customer_ic_2","customer_salutation_2","customer_tin_2","customer_nationality_2","customer_sex_2","customer_race_2","bumi_status_2","customer_address_2","customer_name_3","customer_ic_3","customer_salutation_3","customer_tin_3","customer_nationality_3","customer_sex_3","customer_race_3","bumi_status_3","customer_occupation_3","contact_person_3","customer_phone_3","customer_email_3","customer_address_3"] as const)
+      for(const name of ["customer_name_2","customer_ic_2","customer_salutation_2","customer_tin_2","customer_nationality_2","customer_sex_2","customer_race_2","bumi_status_2","customer_occupation_2","contact_person_2","customer_phone_2","customer_email_2","customer_address_2","customer_name_3","customer_ic_3","customer_salutation_3","customer_tin_3","customer_nationality_3","customer_sex_3","customer_race_3","bumi_status_3","customer_occupation_3","contact_person_3","customer_phone_3","customer_email_3","customer_address_3"] as const)
         (updates as Record<string,unknown>)[name]=null;
       for(const name of ["customer_salutation","customer_nationality","customer_sex","customer_race","bumi_status"] as const)
         (updates as Record<string,unknown>)[name]=null;

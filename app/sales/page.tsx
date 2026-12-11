@@ -38,7 +38,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       const approvedUnit = detailsForUnit(sale.unit_number || "");
       const unitType = approvedUnit?.unitType || sale.unit_type;
       const parkingBay = approvedUnit?.parkingBay || sale.car_parking_bay;
-      const purchaserNames=[sale.customer_name,sale.customer_name_2,sale.customer_name_3]
+      const purchaserNames=(sale.purchaser_type==="company"?[sale.customer_name]:[sale.customer_name,sale.customer_name_2,sale.customer_name_3])
         .map(purchaserNameWithoutSalutation)
         .filter(Boolean);
       const salesPersonnelNames=[sale.salesperson_name,sale.pop_assisting_member_2]
