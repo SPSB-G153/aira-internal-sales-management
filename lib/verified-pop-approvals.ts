@@ -12,6 +12,7 @@ type VerifiedPopApproval = {
 // an older upload whose handwritten approval date was not persisted; uploaded
 // metadata remains authoritative whenever it exists.
 const verifiedByUnit: Record<string, VerifiedPopApproval> = {
+  "A-03-01": { approvedAt: "2026-11-10", approvedBy: "Brian Newman" },
   "B-3A-04": { approvedAt: "2026-11-20", approvedBy: "Brian Newman" },
 };
 

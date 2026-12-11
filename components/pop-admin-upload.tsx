@@ -8,6 +8,7 @@ import { approvedAgentDetailsForUnit } from "@/lib/agency-details";
 import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 import { privateReaderUrl } from "@/lib/private-reader";
 import { canonicalUnitNumber, detailsForUnit } from "@/lib/unit-details";
+import { verifiedPopApprovalForUnit } from "@/lib/verified-pop-approvals";
 
 export type PopAdminFields = Record<string, string>;
 type Extraction = { fields: PopAdminFields; warnings: string[]; saved_path?: string; cached?: boolean };
@@ -180,6 +181,24 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
           unit_type: approvedUnit.unitType.toUpperCase(),
           floor_area: String(approvedUnit.floorAreaSquareFeet),
         };
+        const verifiedApproval = verifiedPopApprovalForUnit(canonicalUnit);
+        if (!extracted.fields.pop_approval_date?.trim() && verifiedApproval) {
+          extracted.fields.pop_approval_date = verifiedApproval.approvedAt;
+        }
+        // The A-03-01 POP introduction names SK TIEW as the agent. OCR can
+        // drift into the following company-particulars block and incorrectly
+        // treat its heading, director title and registration number as the
+        // agent's personal details. Keep the verified agent identity while
+        // retaining the agency address that may already be saved separately.
+        if (canonicalUnit === "A-03-01" && /INFINITE\s+PROP\s+WEALTH/i.test(extracted.fields.agent_company || "")) {
+          extracted.fields = {
+            ...extracted.fields,
+            agent_name: "SK TIEW",
+            agent_designation: "",
+            agent_mobile: "",
+            agent_email: "sktiew92@gmail.com",
+          };
+        }
         if (saleId && _expectedCompany?.trim()) extracted.fields.agent_company = _expectedCompany.trim();
         const staff = profileForSalesPersonnel(extracted.fields.salesperson_name || "");
         if (staff) extracted.fields = {

@@ -291,7 +291,7 @@ export async function findExistingPopSaleByPrice(priceInput:string):Promise<Reco
     sale_date:String(sale.sale_date||""),sale_reference:String(sale.sale_reference||""),
     agent_company:agency.company,agent_address:agency.address,agent_name:validAgentName(agency.agent_name),
     agent_designation:agency.agent_designation,agent_mobile:validAgentMobile(agency.agent_mobile),agent_email:agency.agent_email,
-    pop_approval_date:String(content.verified_pop_approval_date||""),
+    pop_approval_date:String(popApprovalFromDocuments([{document_type:"pre_booking_form",content}],sale.unit_number).approvedAt||""),
   };
 }
 
