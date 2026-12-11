@@ -75,10 +75,11 @@ function formatReviewFields(fields: PopAdminFields) {
   return formatted;
 }
 
-export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompany: _expectedCompany, onUseFields, showNamecard = true, compact = false }: {
+export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompany: _expectedCompany, existingFields, onUseFields, showNamecard = true, compact = false }: {
   saleId?: string;
   unitNumber?: string;
   expectedCompany?: string;
+  existingFields?: PopAdminFields;
   onUseFields: (fields: PopAdminFields) => void;
   showNamecard?: boolean;
   compact?: boolean;
@@ -157,9 +158,10 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         extracted = await readWithHostedFallback(file, endpoint);
       }
       if (source === "pop") {
-        extracted.fields = formatReviewFields(extracted.fields);
+        const extractedValues = Object.fromEntries(Object.entries(extracted.fields).filter(([, value]) => value?.trim()));
+        extracted.fields = formatReviewFields(saleId ? { ...(existingFields || {}), ...extractedValues } : extracted.fields);
         extracted.fields.project_name = extracted.fields.project_name?.trim() || "Aira Residence";
-        const canonicalUnit = canonicalUnitNumber(extracted.fields.unit_number || "");
+        const canonicalUnit = canonicalUnitNumber((saleId && _unitNumber) || extracted.fields.unit_number || "");
         const approvedUnit = detailsForUnit(canonicalUnit);
         if (approvedUnit) extracted.fields = {
           ...extracted.fields,
@@ -167,6 +169,7 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
           unit_type: approvedUnit.unitType.toUpperCase(),
           floor_area: String(approvedUnit.floorAreaSquareFeet),
         };
+        if (saleId && _expectedCompany?.trim()) extracted.fields.agent_company = _expectedCompany.trim();
         const staff = profileForSalesPersonnel(extracted.fields.salesperson_name || "");
         if (staff) extracted.fields = {
           ...extracted.fields,

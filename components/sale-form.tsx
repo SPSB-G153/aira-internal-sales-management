@@ -736,7 +736,17 @@ export function SaleForm({ sale, initialValues, mode, bookingSource = "manual", 
       <section className="form-section">
         <div className="section-heading">
           <div><h2>{entryMode === "booking" ? "Booking administration" : "POP administration"}</h2><p className="subtle">{entryMode === "pop" && popSource === "uploaded" ? "POP and agent details from the uploaded form are shown below. Edit only if needed." : "Upload the POP Form to fill the sales and agent details, or edit them manually."}</p></div>
-          {!(entryMode === "pop" && popSource === "uploaded" && !sale) && <PopAdminUpload saleId={sale?.id} unitNumber={unitNumber} expectedCompany={popAdmin.agent_company} onUseFields={applyPopAdmin} />}
+          {!(entryMode === "pop" && popSource === "uploaded" && !sale) && <PopAdminUpload saleId={sale?.id} unitNumber={unitNumber} expectedCompany={popAdmin.agent_company} existingFields={{
+            project_name: String(v("project_name")),
+            unit_number: unitNumber,
+            unit_type: unitType,
+            floor_area: areaFt,
+            purchase_price: price,
+            sale_date: String(v("sale_date")),
+            pop_approval_date: String(v("pop_approval_date")),
+            sale_reference: popAdmin.sale_reference,
+            agent_company: popAdmin.agent_company,
+          }} onUseFields={applyPopAdmin} />}
         </div>
         <div className="form-grid">
           <div className="field full">
