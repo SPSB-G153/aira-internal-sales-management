@@ -270,6 +270,26 @@ export async function saveUploadedPopDetails(fields:Record<string,string>):Promi
   }
 }
 
+export async function findExistingPopSaleByPrice(priceInput:string):Promise<Record<string,string>|null>{
+  const price=Number(String(priceInput||"").replace(/[^0-9.-]/g,""));
+  if(!Number.isFinite(price)||price<=0)return null;
+  const db=await createClient();const{team}=await getTeamContext();
+  const{data,error}=await db.from("sales")
+    .select("id,unit_number,unit_type,floor_area,purchase_price,sale_date,sale_reference,agent_company")
+    .eq("team_id",team.id).eq("purchase_price",price).not("unit_number","is",null)
+    .order("created_at",{ascending:false}).limit(2);
+  if(error||!data||data.length!==1)return null;
+  const sale=data[0];
+  const{data:popDocument}=await db.from("documents").select("content").eq("team_id",team.id).eq("sale_id",sale.id).eq("document_type","pre_booking_form").maybeSingle();
+  const content=(popDocument?.content||{}) as Record<string,unknown>;
+  return{
+    unit_number:String(sale.unit_number||""),unit_type:String(sale.unit_type||""),
+    floor_area:sale.floor_area==null?"":String(sale.floor_area),purchase_price:String(sale.purchase_price||price),
+    sale_date:String(sale.sale_date||""),sale_reference:String(sale.sale_reference||""),
+    agent_company:String(sale.agent_company||""),pop_approval_date:String(content.verified_pop_approval_date||""),
+  };
+}
+
 async function saveSignedPopDate(db: Awaited<ReturnType<typeof createClient>>, teamId: string, userId: string | null, saleId: string, input: string) {
   const iso = input.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   const local = input.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{2}|\d{4})$/);

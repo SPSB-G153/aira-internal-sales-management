@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { findSavedAgentDetails, findSavedSalespersonDetails, savePopAdminDetails, saveUploadedPopDetails } from "@/lib/actions/sales";
+import { findExistingPopSaleByPrice, findSavedAgentDetails, findSavedSalespersonDetails, savePopAdminDetails, saveUploadedPopDetails } from "@/lib/actions/sales";
 import { profileForSalesPersonnel } from "@/lib/sales-personnel";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
 import { approvedAgentDetailsForUnit } from "@/lib/agency-details";
@@ -158,8 +158,12 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         extracted = await readWithHostedFallback(file, endpoint);
       }
       if (source === "pop") {
+        const matchedSale=!saleId&&!extracted.fields.unit_number?.trim()&&extracted.fields.purchase_price?.trim()
+          ?await findExistingPopSaleByPrice(extracted.fields.purchase_price):null;
         const extractedValues = Object.fromEntries(Object.entries(extracted.fields).filter(([, value]) => value?.trim()));
-        extracted.fields = formatReviewFields(saleId ? { ...(existingFields || {}), ...extractedValues } : extracted.fields);
+        extracted.fields = formatReviewFields(saleId
+          ?{ ...(existingFields || {}), ...extractedValues }
+          :matchedSale?{ ...extractedValues, ...matchedSale, customer_name:extracted.fields.customer_name, customer_name_2:extracted.fields.customer_name_2, customer_name_3:extracted.fields.customer_name_3, purchaser_type:extracted.fields.purchaser_type }:extracted.fields);
         extracted.fields.project_name = extracted.fields.project_name?.trim() || "Aira Residence";
         const canonicalUnit = canonicalUnitNumber((saleId && _unitNumber) || extracted.fields.unit_number || "");
         const approvedUnit = detailsForUnit(canonicalUnit);
