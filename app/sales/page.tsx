@@ -33,7 +33,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       <button className="button secondary">Search</button>{filtered && <Link className="button secondary" href="/sales">Clear</Link>}
     </form>
     <div className="results-summary"><strong>{sales.length} {sales.length === 1 ? "sale" : "sales"}</strong>{filtered && <span> matching the current filters</span>}</div>
-    <div className="card sales-list">{sales.length && <div className="sales-list-head"><span>Purchaser</span><span>Unit / SPA signed date</span><span>Purchase price</span><span>Status</span><span /></div>}{sales.length ? sales.map((sale) => {
+    <div className="card sales-list sales-registry-list">{sales.length && <div className="sales-list-head"><span>Purchaser</span><span>Unit / SPA signed date</span><span>Purchase price</span><span>Status</span><span>Sales personnel</span><span /></div>}{sales.length ? sales.map((sale) => {
       const status = saleDisplayStatus(sale);
       const approvedUnit = detailsForUnit(sale.unit_number || "");
       const unitType = approvedUnit?.unitType || sale.unit_type;
@@ -41,7 +41,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       const purchaserNames=[sale.customer_name,sale.customer_name_2,sale.customer_name_3]
         .map(purchaserNameWithoutSalutation)
         .filter(Boolean);
-      return <Link href={`/sales/${sale.id}`} className="sale-row" key={sale.id}><div><strong>{purchaserNames.map((name,index)=><span key={`${sale.id}-${index}`}>{index>0?<br />:null}{name.toUpperCase()}</span>)}</strong><small>{unitType ? `Type ${unitType.toUpperCase()}` : "Type not recorded"} · {parkingBay ? `Parking ${parkingBay}` : "Parking not recorded"}</small></div><div><strong>{sale.unit_number || "Unit pending"}</strong><small>{sale.spa_signed_at || ""}</small></div><span className="money">{money(sale.purchase_price)}</span><span className={`badge ${status.className}`}>{status.label}</span><span>›</span></Link>;
+      return <Link href={`/sales/${sale.id}`} className="sale-row" key={sale.id}><div><strong>{purchaserNames.map((name,index)=><span key={`${sale.id}-${index}`}>{index>0?<br />:null}{name.toUpperCase()}</span>)}</strong><small>{unitType ? `Type ${unitType.toUpperCase()}` : "Type not recorded"} · {parkingBay ? `Parking ${parkingBay}` : "Parking not recorded"}</small></div><div><strong>{sale.unit_number || "Unit pending"}</strong><small>{sale.spa_signed_at || ""}</small></div><span className="money">{money(sale.purchase_price)}</span><span className={`badge ${status.className}`}>{status.label}</span><span className="sales-personnel-name">{sale.salesperson_name || "—"}</span><span>›</span></Link>;
     }) : <div className="empty"><h2>{filtered ? "No matching sales" : "No sales yet"}</h2><p className="subtle">{filtered ? "Try a different purchaser, unit, project, POP reference, or status." : "Create your first sale to generate its document set."}</p>{filtered ? <Link className="button secondary" href="/sales">Clear filters</Link> : <Link className="button" href="/sales/new">Create first sale</Link>}</div>}</div>
   </div>;
 }
