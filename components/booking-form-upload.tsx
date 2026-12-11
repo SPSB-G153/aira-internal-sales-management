@@ -304,22 +304,29 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         }
       }
       const fields={...data.fields,unit_number:unit,solicitor_name:data.fields?.solicitor_name||solicitor,...(savedAdministration||{})} as Record<string,string>;
+      const extractedCompany=/company/i.test(String(data.fields?.purchaser_type||""));
       // Saved purchaser details are already verified by the user. Never let a
       // later handwriting pass replace them with weaker OCR (especially email,
       // address, identity or contact fields). Blank saved fields can still be
-      // filled by the newly uploaded Booking Form.
-      for(const key of [...purchaser1Fields,...purchaser2Fields,...purchaser3Fields]){
-        if(key==="customer_name"||key==="customer_name_2"||key==="customer_name_3")continue;
-        const existing=existingPurchasers?.[key];
-        if(existing!==null&&existing!==undefined&&String(existing).trim())fields[key]=String(existing);
+      // filled by the newly uploaded Booking Form. A company conversion is
+      // different: the newly read corporate fields must replace stale personal
+      // fields from an earlier individual record.
+      if(!extractedCompany){
+        for(const key of [...purchaser1Fields,...purchaser2Fields,...purchaser3Fields]){
+          if(key==="customer_name"||key==="customer_name_2"||key==="customer_name_3")continue;
+          const existing=existingPurchasers?.[key];
+          if(existing!==null&&existing!==undefined&&String(existing).trim())fields[key]=String(existing);
+        }
       }
       // Purchaser names already approved in the POP are authoritative. The
       // booking appendix is handwritten, so never replace an approved name
       // with a weaker OCR spelling; still allow additional purchasers that
       // were not present in the POP.
-      for(const key of ["customer_name","customer_name_2","customer_name_3"]){
-        const approved=existingPurchasers?.[key];
-        fields[key]=mergeApprovedPurchaserName(String(fields[key]||""),approved);
+      if(!extractedCompany){
+        for(const key of ["customer_name","customer_name_2","customer_name_3"]){
+          const approved=existingPurchasers?.[key];
+          fields[key]=mergeApprovedPurchaserName(String(fields[key]||""),approved);
+        }
       }
       const contactCompact=String(fields.contact_person||"").replace(/[^a-z]/gi,"").toLowerCase();
       const purchaserCompact=String(fields.customer_name||"").replace(/[^a-z]/gi,"").toLowerCase();
