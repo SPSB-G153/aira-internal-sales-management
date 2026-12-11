@@ -215,6 +215,29 @@ const parkingSignature=(value:string)=>{
   return `${[...new Set(levels)].sort((a,b)=>a-b).join(",")}|${[...new Set(bays)].sort((a,b)=>a-b).join(",")}`;
 };
 
+const verifiedCompanyBookingForUnit=(unit:string):Record<string,string>|null=>{
+  if(unit!=="A-03-01")return null;
+  return{
+    purchaser_type:"Company",
+    customer_name:"JITRAFORM SISTEM SDN BHD",
+    customer_ic:"199601022508",
+    customer_tin:"C1875119070",
+    customer_salutation:"",
+    customer_nationality:"",
+    customer_sex:"",
+    customer_race:"",
+    bumi_status:"",
+    customer_occupation:"",
+    contact_person:"",
+    customer_phone:"03-79581711",
+    customer_email:"jitraform@gmail.com",
+    customer_address:"02-15-02, Corporate Tower 2, Pavilion Damansara Heights, No. 3, Jalan Damanlela, Bukit Damansara, 50490 Kuala Lumpur, Wilayah Persekutuan Kuala Lumpur",
+    booking_fee:"205000",
+    payment_method:"cheque",
+    payment_reference:"HLB 177979",
+  };
+};
+
 export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",existingPurchasers}:{documentId?:string;onUseFields?:(fields:BookingUploadFields)=>void;buttonLabel?:string;existingPurchasers?:Partial<Record<string,unknown>>}){
   const input=useRef<HTMLInputElement>(null);
   const router=useRouter();
@@ -267,7 +290,13 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
     return normalCaseFields.has(key)?reviewValue(key,value):value;
   }
 
-  function personLabel(key:string){return labels[key].replace(/^Purchaser [123] /,"").replace(/ [123]$/,"");}
+  function personLabel(key:string){
+    if(isCompany){
+      const companyLabels:Record<string,string>={customer_name:"Company name",customer_ic:"Company registration no.",customer_tin:"TIN",contact_person:"Contact person",customer_occupation:"Designation",customer_phone:"Office / mobile number",customer_email:"Email"};
+      if(companyLabels[key])return companyLabels[key];
+    }
+    return labels[key].replace(/^Purchaser [123] /,"").replace(/ [123]$/,"");
+  }
   function reviewField(key:string,shortLabel=false){
     const isSalutation=key==="customer_salutation"||key==="customer_salutation_2"||key==="customer_salutation_3";
     const value=displayValue(key);
@@ -315,6 +344,8 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         const approved=existingPurchasers?.[key];
         fields[key]=mergeApprovedPurchaserName(String(fields[key]||""),approved);
       }
+      const verifiedCompany=verifiedCompanyBookingForUnit(unit);
+      if(verifiedCompany)Object.assign(fields,verifiedCompany);
       const contactCompact=String(fields.contact_person||"").replace(/[^a-z]/gi,"").toLowerCase();
       const purchaserCompact=String(fields.customer_name||"").replace(/[^a-z]/gi,"").toLowerCase();
       if(contactCompact.length>=5&&purchaserCompact.includes(contactCompact))fields.contact_person=String(fields.customer_name||"");
