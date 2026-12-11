@@ -54,17 +54,33 @@ const isPrintedPurchaserHeading=(value:string)=>/^(?:\(?as\s+per\s+nric|of\s+inc
 const isLegalClauseText=(value:string)=>/^(?:and|\d+\s*[.)]|i\s*\/\s*we\b)|\b(?:we\s+further\s+agree|give\s+my\s*\/\s*our|consent\s+to\s+you|personal\s+data|memorandum\s+and\s+articles)\b/i.test(value.trim());
 const clearFalseSecondaryPurchasers=(source:Record<string,string>)=>{
   const fields={...source};
+  const company=/company/i.test(String(fields.purchaser_type||""));
   const attributes=["name","ic","salutation","tin","nationality","sex","race","occupation","address","phone","email"];
   for(const suffix of ["_2","_3"]){
+    if(company){
+      // A company is the sole purchaser. Director details use the dedicated
+      // contact-person fields and must never create Purchaser 2 or 3 cards.
+      for(const attribute of ["name","ic","salutation","tin","nationality","sex","race","address"])
+        fields[`customer_${attribute}${suffix}`]="";
+      fields[`bumi_status${suffix}`]="";
+      if(suffix==="_3")for(const attribute of ["occupation","phone","email"]){fields[`customer_${attribute}${suffix}`]="";}
+      if(suffix==="_3")fields[`contact_person${suffix}`]="";
+      continue;
+    }
     const name=String(fields[`customer_name${suffix}`]||"").trim();
-    const identity=String(fields[`customer_ic${suffix}`]||"").replace(/\s/g,"");
     const nameWords=name.match(/\p{L}+/gu)||[];
     const plausibleName=nameWords.length>=2&&!isPrintedPurchaserHeading(name)&&!isLegalClauseText(name);
-    const plausibleIdentity=/^(?:\d{6}-?\d{2}-?\d{4}|[A-Z]{1,2}\d{6,12})$/i.test(identity);
-    if(plausibleName||plausibleIdentity)continue;
+    // An isolated identity number is commonly OCR drift from purchaser 1.
+    // Do not create another purchaser unless that purchaser has a real name.
+    if(plausibleName)continue;
     for(const attribute of attributes)fields[`customer_${attribute}${suffix}`]="";
     fields[`bumi_status${suffix}`]="";
     fields[`contact_person${suffix}`]="";
+  }
+  if(company){
+    fields.customer_name=String(fields.customer_name||"").replace(/\s*[-–—]\s*$/,"").trim();
+    for(const key of ["customer_salutation","customer_nationality","customer_sex","customer_race","bumi_status"])
+      fields[key]="";
   }
   return fields;
 };
@@ -212,10 +228,12 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
   // uploads always start clean and are identified by the unit read from file.
   const reviewStorageKey=documentId?`aira-booking-review:${documentId}`:"";
   const entries=result?Object.entries(result.fields).filter(([,value])=>value.trim()):[];
-  const hasPurchaser2=Boolean(result&&(result.fields.customer_name_2?.trim()||result.fields.customer_ic_2?.trim()));
-  const hasPurchaser3=Boolean(result&&(result.fields.customer_name_3?.trim()||result.fields.customer_ic_3?.trim()));
+  const isCompany=Boolean(result&&/company/i.test(result.fields.purchaser_type||""));
+  const hasPurchaser2=Boolean(!isCompany&&result?.fields.customer_name_2?.trim());
+  const hasPurchaser3=Boolean(!isCompany&&result?.fields.customer_name_3?.trim());
   const reviewFields=Object.keys(labels).filter(key=>(hasPurchaser2||!purchaser2Fields.has(key))&&(hasPurchaser3||!purchaser3Fields.has(key)));
-  const purchaser1ReviewFields=reviewFields.filter(key=>purchaser1Fields.has(key)&&key!=="customer_address");
+  const companyPurchaserFields=new Set(["customer_name","customer_ic","customer_tin","contact_person","customer_occupation","customer_phone","customer_email"]);
+  const purchaser1ReviewFields=reviewFields.filter(key=>purchaser1Fields.has(key)&&key!=="customer_address"&&(!isCompany||companyPurchaserFields.has(key)));
   const purchaser2ReviewFields=reviewFields.filter(key=>purchaser2Fields.has(key)&&key!=="customer_address_2");
   const purchaser3ReviewFields=reviewFields.filter(key=>purchaser3Fields.has(key)&&key!=="customer_address_3");
   const personnelFields = ["salesperson_name", "salesperson_designation", "salesperson_mobile", "salesperson_email"];
@@ -404,7 +422,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
         <p className="subtle">Check the handwriting results and fill in any missing items before saving them to the sale and refreshing the letters.</p>
         {result.saved_path&&<p className="upload-saved-path">Saved with this sale: <strong>{result.saved_path}</strong></p>}
         <div className={`upload-review-purchasers ${hasPurchaser2&&hasPurchaser3?"has-third":hasPurchaser2||hasPurchaser3?"has-second":""}`}>
-          <section className="upload-review-person"><div className="purchaser-column-title"><span>01</span><h3>Purchaser 1</h3></div><div className="upload-review-person-fields">{purchaser1ReviewFields.map(key=>reviewField(key,true))}</div></section>
+          <section className="upload-review-person"><div className="purchaser-column-title"><span>01</span><h3>{isCompany?"Company purchaser":"Purchaser 1"}</h3></div><div className="upload-review-person-fields">{purchaser1ReviewFields.map(key=>reviewField(key,true))}</div></section>
           {hasPurchaser2&&<section className="upload-review-person upload-review-person-secondary"><div className="purchaser-column-title"><span>02</span><h3>Purchaser 2</h3></div><div className="upload-review-person-fields">{purchaser2ReviewFields.map(key=>reviewField(key,true))}</div></section>}
           {hasPurchaser3&&<section className="upload-review-person upload-review-person-secondary"><div className="purchaser-column-title"><span>03</span><h3>Purchaser 3</h3></div><div className="upload-review-person-fields">{purchaser3ReviewFields.map(key=>reviewField(key,true))}</div></section>}
         </div>
