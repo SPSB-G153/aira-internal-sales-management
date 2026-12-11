@@ -36,5 +36,7 @@ export function popApprovalDate(text: string, proposalDate = "") {
   }
 
   const afterApproval = datesIn(text.slice(approvalStart, approvalStart + 900));
-  return afterApproval.find(value => value !== proposalDate) || "";
+  // The proposal and final approval can legitimately be signed on the same
+  // day. Do not discard the approver's date merely because both values match.
+  return afterApproval[0] || "";
 }

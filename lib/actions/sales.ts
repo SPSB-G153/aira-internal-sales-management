@@ -29,6 +29,8 @@ const isMalayRace=(race:string)=>/\b(malay|melayu)\b/i.test(race.trim());
 const fullSex=(value:string)=>{const normalized=value.trim().toUpperCase();return normalized==="M"||normalized==="MALE"?"Male":normalized==="F"||normalized==="FEMALE"?"Female":value.trim();};
 const normalizeNationality=(value:string)=>{const trimmed=value.trim();return ["UK","US","USA","UAE","PRC"].includes(trimmed.toUpperCase())?trimmed.toUpperCase():trimmed;};
 const normalizeCompany=(value:string)=>value.toUpperCase().replace(/[^A-Z0-9]/g,"");
+const validAgentName=(value:string)=>{const clean=value.trim();return clean&&!/^(?:particulars?\s+of\s+company|company\s+particulars?|agent|name)$/i.test(clean)&&!/^\d+$/.test(clean)?clean:"";};
+const validAgentMobile=(value:string)=>{const clean=value.trim();const digits=clean.replace(/\D/g,"");return /^(?:60)?1\d{8,10}$/.test(digits)?clean:"";};
 const malaysiaDate=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kuala_Lumpur",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
 const addCalendarDays=(date:string,days:number)=>{const parsed=new Date(`${date}T00:00:00Z`);parsed.setUTCDate(parsed.getUTCDate()+days);return parsed.toISOString().slice(0,10);};
 const missingSalesColumn=(error:unknown)=>error instanceof Error?error.message.match(/Could not find the '([^']+)' column of 'sales'/)?.[1]??null:null;
@@ -50,7 +52,7 @@ export async function findSavedAgentDetails(company:string):Promise<SavedAgentDe
   const unique=new Map(matches.map(details=>[[details.agent_name,details.agent_email,details.agent_mobile].map(value=>value.trim().toUpperCase()).join("|"),details]));
   if(unique.size!==1)return null;
   const details=[...unique.values()][0];
-  return{agent_company:details.company,agent_address:details.address,agent_name:details.agent_name,agent_designation:details.agent_designation,agent_mobile:details.agent_mobile,agent_email:details.agent_email};
+  return{agent_company:details.company,agent_address:details.address,agent_name:validAgentName(details.agent_name),agent_designation:details.agent_designation,agent_mobile:validAgentMobile(details.agent_mobile),agent_email:details.agent_email};
 }
 export async function findSavedSalespersonDetails(name:string):Promise<SavedSalespersonDetails|null>{
   const wanted=name.trim().toLocaleLowerCase("en-MY");
@@ -282,11 +284,14 @@ export async function findExistingPopSaleByPrice(priceInput:string):Promise<Reco
   const sale=data[0];
   const{data:popDocument}=await db.from("documents").select("content").eq("team_id",team.id).eq("sale_id",sale.id).eq("document_type","pre_booking_form").maybeSingle();
   const content=(popDocument?.content||{}) as Record<string,unknown>;
+  const agency=splitAgencyDetails(sale.agent_company);
   return{
     unit_number:String(sale.unit_number||""),unit_type:String(sale.unit_type||""),
     floor_area:sale.floor_area==null?"":String(sale.floor_area),purchase_price:String(sale.purchase_price||price),
     sale_date:String(sale.sale_date||""),sale_reference:String(sale.sale_reference||""),
-    agent_company:String(sale.agent_company||""),pop_approval_date:String(content.verified_pop_approval_date||""),
+    agent_company:agency.company,agent_address:agency.address,agent_name:validAgentName(agency.agent_name),
+    agent_designation:agency.agent_designation,agent_mobile:validAgentMobile(agency.agent_mobile),agent_email:agency.agent_email,
+    pop_approval_date:String(content.verified_pop_approval_date||""),
   };
 }
 

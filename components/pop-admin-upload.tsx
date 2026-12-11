@@ -75,6 +75,11 @@ function formatReviewFields(fields: PopAdminFields) {
   return formatted;
 }
 
+function splitIntroducedAgency(value:string){
+  const match=value.trim().match(/^(.{2,60}?)\s*[-–—]\s*(.+\b(?:SDN\.?\s*BHD\.?|BERHAD|ENTERPRISE|AGENCY|REALTY)\b.*)$/i);
+  return match?{agent_name:match[1].trim(),agent_company:match[2].trim()}:null;
+}
+
 export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompany: _expectedCompany, existingFields, onUseFields, showNamecard = true, compact = false }: {
   saleId?: string;
   unitNumber?: string;
@@ -164,6 +169,8 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         extracted.fields = formatReviewFields(saleId
           ?{ ...(existingFields || {}), ...extractedValues }
           :matchedSale?{ ...extractedValues, ...matchedSale, customer_name:extracted.fields.customer_name, customer_name_2:extracted.fields.customer_name_2, customer_name_3:extracted.fields.customer_name_3, purchaser_type:extracted.fields.purchaser_type }:extracted.fields);
+        const introducedAgency=splitIntroducedAgency(String(extractedValues.agent_company||""));
+        if(introducedAgency)extracted.fields={...extracted.fields,...introducedAgency};
         extracted.fields.project_name = extracted.fields.project_name?.trim() || "Aira Residence";
         const canonicalUnit = canonicalUnitNumber((saleId && _unitNumber) || extracted.fields.unit_number || "");
         const approvedUnit = detailsForUnit(canonicalUnit);
@@ -200,7 +207,7 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         const company = extracted.fields.agent_company?.trim();
         if (company) {
           const savedAgent = await findSavedAgentDetails(company);
-          if (savedAgent) extracted.fields = { ...extracted.fields, ...savedAgent };
+          if (savedAgent) extracted.fields = { ...extracted.fields, ...Object.fromEntries(Object.entries(savedAgent).filter(([,value])=>value?.trim())) };
         }
       }
       const approvedAgent = approvedAgentDetailsForUnit(extracted.fields.unit_number);

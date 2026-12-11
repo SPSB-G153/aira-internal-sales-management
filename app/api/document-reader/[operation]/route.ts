@@ -140,7 +140,7 @@ function parsePop(text: string, fields: Record<string, string>) {
   fields.additional_revenue = money(valueAfter(text, ["Additional Revenue"]));
   fields.repeat_buyer_discount = money(valueAfter(text, ["Repeat Buyer Discount", "Repeat-buyer discount"]));
   fields.rebate_amount = money(valueAfter(text, ["Rebate", "Rebate Amount"]));
-  fields.sale_date = dateValue(valueAfter(text, ["Date", "Proposal Date"]));
+  fields.sale_date = dateValue(valueAfter(text, ["Proposal Date", "Date"])) || dateValue(text);
   fields.sale_reference = valueAfter(text, ["Reference", "POP Ref", "Booking Reference"]);
   const team = valueAfter(text, ["Team Member Assisting"]);
   const staff = splitPeople(team);
