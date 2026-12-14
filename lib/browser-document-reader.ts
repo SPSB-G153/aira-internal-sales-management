@@ -33,7 +33,7 @@ function after(text: string, labels: string[]) {
 function match(text: string, patterns: RegExp[]) { for (const pattern of patterns) { const hit=text.match(pattern); if(hit)return clean(hit[1]||hit[0]); } return ""; }
 function amount(value: string) { const hit=value.match(/(?:RM\s*)?([0-9][0-9,]*(?:\.\d{1,2})?)/i); return hit?hit[1].replace(/,/g,""):""; }
 function date(value: string) { const hit=value.match(/\b([0-3]?\d)[\s./-]+([01]?\d)[\s./-]+((?:19|20)?\d{2})\b/); if(!hit)return "";const y=hit[3].length===2?`20${hit[3]}`:hit[3];return `${hit[1].padStart(2,"0")}/${hit[2].padStart(2,"0")}/${y}`; }
-function people(value: string) { return value.replace(/\b(?:LOCAL|FOREIGNER|MALAYSIAN)\b/gi,"").split(/\s*(?:&|\band\b|\d+\s*[).:-])\s*/i).map(clean).filter(name=>name.length>2); }
+function people(value: string) { return value.replace(/\b(?:LOCAL|FOREIGNER|MALAYSIAN)\b/gi,"").split(/\s*(?:\/|&|\band\b|\d+\s*[).:-])\s*/i).map(clean).filter(name=>name.length>2); }
 
 // OCR sometimes returns the next printed column heading when a handwritten
 // Booking Form value is blank. Headings are not purchaser data and must stay
