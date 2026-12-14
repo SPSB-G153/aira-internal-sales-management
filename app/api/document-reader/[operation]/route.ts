@@ -4,6 +4,7 @@ import { getTeamContext } from "@/lib/tenancy";
 import { parseNamecardText } from "@/lib/namecard-parser";
 import { popApprovalDate } from "@/lib/pop-approval-date";
 import { normalizeBookingFields } from "@/lib/booking-field-normalizer";
+import { parsePaymentReceipt } from "@/lib/payment-receipt-parser";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -188,14 +189,7 @@ function parseBooking(text: string, fields: Record<string, string>) {
 }
 
 function parsePayment(text: string, fields: Record<string, string>) {
-  const amounts = [...text.matchAll(/\bRM\s*([0-9][0-9,]*(?:[.]\d{1,2})?)/gi)]
-    .map(match => Number(match[1].replace(/,/g, "")))
-    .filter(value => Number.isFinite(value) && value > 0);
-  fields.booking_fee = amounts.length ? Math.max(...amounts).toFixed(2) : "";
-  fields.sale_date = dateValue(valueAfter(text, ["Date", "Tarikh"])) || dateValue(text);
-  fields.payment_method = /cheque|cek|bayar/i.test(text) ? "Cheque" : /transfer|duitnow|ibg/i.test(text) ? "Bank transfer" : "";
-  fields.payment_reference = valueAfter(text, ["Cheque No", "Check No", "Reference No", "Transaction ID"])
-    || firstMatch(text, [/\b(?:cheque|check)\s*(?:no\.?|number)?\s*[:.-]?\s*(\d{4,12})/i]);
+  Object.assign(fields, parsePaymentReceipt(text));
 }
 
 function parseNamecard(text: string, fields: Record<string, string>) {

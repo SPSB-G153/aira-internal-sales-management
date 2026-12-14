@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 
 export type BookingFeeFields = Record<string, string>;
-type Extraction = { fields: BookingFeeFields; warnings: string[]; saved_path?: string };
+type Extraction = { fields: BookingFeeFields; warnings: string[]; saved_path?: string; calculatedAmount?: boolean };
 
 const labels: Record<string, string> = {
   booking_fee: "Booking fee paid (RM)",
@@ -35,7 +35,11 @@ export function BookingFeeUpload({
   const money = (value: number) => new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR" }).format(value);
 
   function updateField(key: string, value: string) {
-    setResult((current) => current ? { ...current, fields: { ...current.fields, [key]: value } } : current);
+    setResult((current) => current ? {
+      ...current,
+      calculatedAmount: key === "booking_fee" ? false : current.calculatedAmount,
+      fields: { ...current.fields, [key]: value },
+    } : current);
   }
 
   async function extract(file: File) {
@@ -47,8 +51,14 @@ export function BookingFeeUpload({
       const readAmount = numeric(data?.fields?.booking_fee);
       if (expectedFee > 0 && (!Number.isFinite(readAmount) || readAmount < expectedFee * 0.1)) {
         data.fields = { ...data.fields, booking_fee: expectedFee.toFixed(2), payment_method: data.fields?.payment_method || "cheque" };
-        data.warnings = [...(Array.isArray(data.warnings) ? data.warnings : []), "The cheque handwriting was unclear, so the required 2% amount was prefilled. Please verify it against the cheque before using these details."];
+        data.calculatedAmount = true;
+        data.warnings = (Array.isArray(data.warnings) ? data.warnings : []).filter(warning=>!/^No labelled details could be read clearly/i.test(warning));
+        data.warnings.push("The displayed amount is the calculated required 2%, not an amount read from the receipt. Verify it before continuing.");
       }
+      data.warnings = Array.isArray(data.warnings) ? data.warnings : [];
+      if (!data.fields.sale_date) data.warnings.push("The payment date could not be read clearly from the receipt.");
+      if (!data.fields.payment_method) data.warnings.push("The payment method could not be read clearly from the receipt.");
+      if (!data.fields.payment_reference) data.warnings.push("The cheque / transaction reference could not be read clearly from the receipt.");
       setResult(data);
       setMessage("");
     } catch (error) {
@@ -94,7 +104,7 @@ export function BookingFeeUpload({
         <p className="subtle">Check the extracted receipt details before auto-filling the booking.</p>
         {result.saved_path && <p className="upload-saved-path">Saved with this unit&apos;s booking documents.</p>}
         <div className="upload-review-fields">
-          <label><span>{labels.booking_fee}</span><input type="number" value={result.fields.booking_fee || ""} placeholder="Not found — enter manually" onChange={(event) => updateField("booking_fee", event.target.value)} /></label>
+          <label><span>{result.calculatedAmount ? "Required 2% amount — calculated (RM)" : labels.booking_fee}</span><input type="number" value={result.fields.booking_fee || ""} placeholder="Not found — enter manually" onChange={(event) => updateField("booking_fee", event.target.value)} /></label>
           <label><span>{labels.sale_date}</span><input type="date" value={result.fields.sale_date || ""} onChange={(event) => updateField("sale_date", event.target.value)} /></label>
           <label><span>{labels.payment_method}</span><select value={result.fields.payment_method || ""} onChange={(event) => updateField("payment_method", event.target.value)}><option value="">Not found — select manually</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="cash">Cash</option></select></label>
           <label><span>{labels.payment_reference}</span><input value={result.fields.payment_reference || ""} placeholder="Not found — enter manually" onChange={(event) => updateField("payment_reference", event.target.value)} /></label>
