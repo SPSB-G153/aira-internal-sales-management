@@ -2,7 +2,7 @@ function digits(value: string) {
   return value.replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1").replace(/[^0-9]/g, "");
 }
 
-function datesIn(value: string) {
+export function popDatesIn(value: string) {
   const found: string[] = [];
   const add = (dayValue: string, monthValue: string, yearValue: string) => {
     const day = Number(digits(dayValue));
@@ -28,13 +28,15 @@ function lastIndex(text: string, pattern: RegExp) {
 }
 
 export function popProposalDate(text: string) {
+  const verifiedRegion = text.match(/POP_DATE_REGION\s+PROPOSAL\s+([^\n]+?)\s+APPROVAL\s+([^\n]+)/i);
+  if (verifiedRegion) return popDatesIn(verifiedRegion[1])[0] || "";
   const anchors = [...text.matchAll(/\b(?:proposal\s+date|date\s+of\s+proposal|SBDM\s*\/\s*BDM(?:'s|’s)?\s+proposal|proposal|DOP)\b/gi)];
   for (const anchor of anchors) {
-    const date = datesIn(text.slice(anchor.index ?? 0, (anchor.index ?? 0) + 700))[0];
+    const date = popDatesIn(text.slice(anchor.index ?? 0, (anchor.index ?? 0) + 700))[0];
     if (date) return date;
   }
   const approvalStart = lastIndex(text, /\b(?:comments?\s*[\/&-]?\s*approval|approved\s+by|director\s+of\s+property)\b/gi);
-  return datesIn(approvalStart > 0 ? text.slice(0, approvalStart) : text)[0] || "";
+  return popDatesIn(approvalStart > 0 ? text.slice(0, approvalStart) : text)[0] || "";
 }
 
 /**
@@ -46,6 +48,8 @@ export function popProposalDate(text: string) {
  * that one exact heading, then take the date that follows it.
  */
 export function popApprovalDate(text: string, proposalDate = "") {
+  const verifiedRegion = text.match(/POP_DATE_REGION\s+PROPOSAL\s+([^\n]+?)\s+APPROVAL\s+([^\n]+)/i);
+  if (verifiedRegion) return popDatesIn(verifiedRegion[2])[0] || "";
   // Prefer the heading itself. Names and job titles appear after the written
   // date on this form, so using the last matching anchor would skip the date.
   let approvalStart = lastIndex(text, /\bapproval\b/gi);
@@ -62,8 +66,8 @@ export function popApprovalDate(text: string, proposalDate = "") {
   // A date following the Approval heading is authoritative and may
   // legitimately equal the proposal date.  Only inspect text before the
   // heading as a fallback, and never recycle the proposal date from there.
-  const afterApproval = datesIn(text.slice(approvalStart, approvalStart + 1200));
+  const afterApproval = popDatesIn(text.slice(approvalStart, approvalStart + 1200));
   if (afterApproval[0]) return afterApproval[0];
-  const beforeApproval = datesIn(text.slice(Math.max(0, approvalStart - 160), approvalStart));
+  const beforeApproval = popDatesIn(text.slice(Math.max(0, approvalStart - 160), approvalStart));
   return beforeApproval.find(date => !proposalDate || date !== proposalDate) || "";
 }

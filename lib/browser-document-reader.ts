@@ -3,7 +3,7 @@
 import { canonicalUnitNumber, detailsForUnit } from "@/lib/unit-details";
 import { parseNamecardText } from "@/lib/namecard-parser";
 import { verifiedBookingFields } from "@/lib/verified-booking-fields";
-import { popApprovalDate, popProposalDate } from "@/lib/pop-approval-date";
+import { popApprovalDate, popDatesIn, popProposalDate } from "@/lib/pop-approval-date";
 import { appendixPageScore, applyApprovedUnitDetails } from "@/lib/booking-reader-safety";
 import { normalizeBookingFields } from "@/lib/booking-field-normalizer";
 import { parsePaymentReceipt } from "@/lib/payment-receipt-parser";
@@ -126,6 +126,16 @@ function mergeCroppedWords(page:OcrPage,crop:OcrPage,left:number,top:number){
   for(const word of crop.words)page.words.push(relative?{...word,x0:word.x0+left,x1:word.x1+left,y0:word.y0+top,y1:word.y1+top}:word);
 }
 
+async function enhancedPopDateRegion(image:Blob){
+  const bitmap=await createImageBitmap(image);
+  const left=Math.floor(bitmap.width*.04),top=Math.floor(bitmap.height*.30);
+  const width=Math.floor(bitmap.width*.92),height=Math.floor(bitmap.height*.68);
+  const scale=1.6;const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.floor(width*scale));canvas.height=Math.max(1,Math.floor(height*scale));
+  const context=canvas.getContext("2d");if(!context){bitmap.close();return image;}
+  context.filter="grayscale(1) contrast(190%)";context.drawImage(bitmap,left,top,width,height,0,0,canvas.width,canvas.height);bitmap.close();
+  return await new Promise<Blob>(resolve=>canvas.toBlob(blob=>resolve(blob||image),"image/png"));
+}
+
 async function readText(file: File,operation=""):Promise<OcrDocument> {
   const images=await imagesFrom(file);const {createWorker,OEM,PSM}=await import("tesseract.js");
   // Runs in the browser and caches its small OCR model there. No localhost
@@ -155,13 +165,22 @@ async function readText(file: File,operation=""):Promise<OcrDocument> {
     for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}
     if(operation==="extract-pop-admin"&&pages[0]){
       const currentText=pages.map(page=>page.text).join("\n");
-      if(!popProposalDate(currentText)||!popApprovalDate(currentText)){
+      const currentProposal=popProposalDate(currentText),currentApproval=popApprovalDate(currentText,currentProposal);
+      if(!currentProposal||!currentApproval||currentProposal===currentApproval){
         await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
         const matching=pages.map((page,index)=>/\b(?:proposal|approval|brian|felicia|madihah)\b/i.test(page.text)?index:-1).filter(index=>index>=0);
         const candidates=Array.from(new Set(matching.length?matching:[0,pages.length-1])).slice(-2);
         for(const index of candidates){
           const retry=await worker.recognize(images[index],{}, {text:true,tsv:true});
           pages[index].text=`${pages[index].text}\n${retry.data.text}`;
+        }
+        const retriedText=pages.map(page=>page.text).join("\n");const retriedProposal=popProposalDate(retriedText),retriedApproval=popApprovalDate(retriedText,retriedProposal);
+        if(!retriedProposal||!retriedApproval||retriedProposal===retriedApproval){
+          await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT,tessedit_char_whitelist:"0123456789./-"});
+          for(const index of candidates){
+            const region=await enhancedPopDateRegion(images[index]);const result=await worker.recognize(region);const dates=popDatesIn(result.data.text);
+            if(dates.length>=2){pages[index].text+=`\nPOP_DATE_REGION PROPOSAL ${dates[0]} APPROVAL ${dates[1]}\n`;break;}
+          }
         }
       }
     }

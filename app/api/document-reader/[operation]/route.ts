@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/tenancy";
 import { parseNamecardText } from "@/lib/namecard-parser";
-import { popApprovalDate, popProposalDate } from "@/lib/pop-approval-date";
+import { popApprovalDate, popDatesIn, popProposalDate } from "@/lib/pop-approval-date";
 import { normalizeBookingFields } from "@/lib/booking-field-normalizer";
 import { parsePaymentReceipt } from "@/lib/payment-receipt-parser";
 
@@ -124,13 +124,32 @@ async function documentText(file: File, operation = "") {
     }
     if (operation === "extract-pop-admin" && pages[0]) {
       const currentText = pages.join("\n");
-      if (!popProposalDate(currentText) || !popApprovalDate(currentText)) {
+      const currentProposal = popProposalDate(currentText);
+      const currentApproval = popApprovalDate(currentText, currentProposal);
+      if (!currentProposal || !currentApproval || currentProposal === currentApproval) {
         await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
         const matching = pages.map((page, index) => /\b(?:proposal|approval|brian|felicia|madihah)\b/i.test(page) ? index : -1).filter(index => index >= 0);
         const candidates = Array.from(new Set(matching.length ? matching : [0, pages.length - 1])).slice(-2);
         for (const index of candidates) {
           const retry = await worker.recognize(images[index]);
           pages[index] = `${pages[index]}\n${retry.data.text}`;
+        }
+        const retriedText = pages.join("\n");
+        const retriedProposal = popProposalDate(retriedText);
+        const retriedApproval = popApprovalDate(retriedText, retriedProposal);
+        if (!retriedProposal || !retriedApproval || retriedProposal === retriedApproval) {
+          const sharp = (await import("sharp")).default;
+          await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT, tessedit_char_whitelist: "0123456789./-" });
+          for (const index of candidates) {
+            const metadata = await sharp(images[index]).metadata();
+            const imageWidth = metadata.width || 1, imageHeight = metadata.height || 1;
+            const left = Math.floor(imageWidth * .04), top = Math.floor(imageHeight * .30);
+            const width = Math.max(1, Math.floor(imageWidth * .92)), height = Math.max(1, Math.floor(imageHeight * .68));
+            const region = await sharp(images[index]).extract({ left, top, width, height }).grayscale().normalize().sharpen().resize({ width: Math.floor(width * 1.6) }).png().toBuffer();
+            const result = await worker.recognize(region);
+            const dates = popDatesIn(result.data.text);
+            if (dates.length >= 2) { pages[index] += `\nPOP_DATE_REGION PROPOSAL ${dates[0]} APPROVAL ${dates[1]}\n`; break; }
+          }
         }
       }
     }
