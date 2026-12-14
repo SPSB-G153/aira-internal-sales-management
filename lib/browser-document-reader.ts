@@ -157,8 +157,12 @@ async function readText(file: File,operation=""):Promise<OcrDocument> {
       const currentText=pages.map(page=>page.text).join("\n");
       if(!popProposalDate(currentText)||!popApprovalDate(currentText)){
         await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
-        const retry=await worker.recognize(images[0],{}, {text:true,tsv:true});
-        pages[0].text=`${pages[0].text}\n${retry.data.text}`;
+        const matching=pages.map((page,index)=>/\b(?:proposal|approval|brian|felicia|madihah)\b/i.test(page.text)?index:-1).filter(index=>index>=0);
+        const candidates=Array.from(new Set(matching.length?matching:[0,pages.length-1])).slice(-2);
+        for(const index of candidates){
+          const retry=await worker.recognize(images[index],{}, {text:true,tsv:true});
+          pages[index].text=`${pages[index].text}\n${retry.data.text}`;
+        }
       }
     }
     let appendixIndex=pages.findIndex(page=>/PURCHASER.?S\s+PARTICULARS/i.test(page.text)&&/TIN\s*NO/i.test(page.text));

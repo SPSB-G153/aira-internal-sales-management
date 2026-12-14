@@ -126,8 +126,12 @@ async function documentText(file: File, operation = "") {
       const currentText = pages.join("\n");
       if (!popProposalDate(currentText) || !popApprovalDate(currentText)) {
         await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
-        const retry = await worker.recognize(images[0]);
-        pages[0] = `${pages[0]}\n${retry.data.text}`;
+        const matching = pages.map((page, index) => /\b(?:proposal|approval|brian|felicia|madihah)\b/i.test(page) ? index : -1).filter(index => index >= 0);
+        const candidates = Array.from(new Set(matching.length ? matching : [0, pages.length - 1])).slice(-2);
+        for (const index of candidates) {
+          const retry = await worker.recognize(images[index]);
+          pages[index] = `${pages[index]}\n${retry.data.text}`;
+        }
       }
     }
     return pages.join("\n\n--- PAGE ---\n\n");
