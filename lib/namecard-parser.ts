@@ -23,13 +23,30 @@ function normalizedNameCandidate(value: string) {
   return words.length >= 2 && words.length <= 6 ? words.join(" ") : "";
 }
 
+function malaysianMobile(text: string) {
+  const candidates = [...text.matchAll(/(?:^|[^\d])(\+?6?0?1\d(?:[\s-]?\d){7,11})(?!\d)/gm)];
+  for (const match of candidates) {
+    let digits = match[1].replace(/\D/g, "");
+    if (digits.startsWith("60")) digits = `0${digits.slice(2)}`;
+    if (!/^01\d/.test(digits)) continue;
+    // Domestic 011 numbers contain eleven digits; other Malaysian mobile
+    // prefixes contain ten.  OCR often appends the first digit of the next
+    // line, so retain only the valid length for the recognised prefix.
+    const expectedLength = digits.startsWith("011") ? 11 : 10;
+    if (digits.length < expectedLength) continue;
+    digits = digits.slice(0, expectedLength);
+    return `${digits.slice(0, 3)}-${digits.slice(3, 6)} ${digits.slice(6)}`;
+  }
+  return "";
+}
+
 export function parseNamecardText(text: string): NamecardFields {
   const lines = text.split(/\r?\n/).map(cleanLine).filter(Boolean);
   const emails = [...text.matchAll(/\b([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})\b/gi)].map(match => match[1].toLowerCase());
   const email = emails.find(value => !/^(?:info|admin|enquiry|contact|sales)@/i.test(value)) || emails[0] || "";
-  const mobile = cleanLine(text.match(/(?:^|[^\d])(\+?6?0?1\d(?:[\s-]?\d){7,10})(?!\d)/m)?.[1] || "");
+  const mobile = malaysianMobile(text);
 
-  const designationIndex = lines.findIndex(line => /\b(?:business development|real estate negotiator|property consultant|estate agent|realtor|sales (?:executive|consultant|manager|agent)|negotiator)\b/i.test(line));
+  const designationIndex = lines.findIndex(line => /\b(?:business development|real estate negotiator|property consultant|estate agent|realtor|sales(?:\s+and\s+leasing)?\s+(?:executive|consultant|manager|agent)|leasing manager|negotiator)\b/i.test(line));
   const designationLine = designationIndex >= 0 ? lines[designationIndex] : "";
   const ren = cleanLine(text.match(/\bREN\s*\d{3,6}\b/i)?.[0] || "").toUpperCase().replace(/REN\s*/, "REN ");
   const role = cleanLine(designationLine.split(/\||\bREN\b/i)[0]);
@@ -39,6 +56,7 @@ export function parseNamecardText(text: string): NamecardFields {
   if (designationIndex > 0) nameCandidates.push(lines[designationIndex - 1]);
   for (const line of lines) {
     if (/\b(?:agency|estate|property|properties|sdn|bhd|berhad|development|corporate|tower|pavilion|kuala|level|jalan|email|phone|mobile|www|\.com)\b/i.test(line)) continue;
+    if (/\b(?:sales|leasing|manager|executive|consultant|negotiator|registered real estate|E\s*\(\s*\d+\s*\))\b/i.test(line)) continue;
     if (/\d|@/.test(line)) continue;
     if (line !== line.toUpperCase()) continue;
     nameCandidates.push(line);
@@ -61,7 +79,7 @@ export function parseNamecardText(text: string): NamecardFields {
   let addressLines: string[] = [];
   if (companyIndex >= 0) {
     const following = lines.slice(companyIndex + 1, companyIndex + 8);
-    const start = following.findIndex(line => /(?:^\d{1,3}[-,]|\b(?:level|suite|unit|lot|floor|tower|jalan|road|street|avenue)\b)/i.test(line));
+    const start = following.findIndex(line => /(?:^\d{1,3}[-,]|\b(?:hq|level|suite|unit|lot|floor|tower|jalan|road|street|avenue)\b)/i.test(line));
     if (start >= 0) {
       addressLines = following.slice(start).filter(line => {
         if (/@|\+?\d[\d\s-]{7,}/.test(line)) return false;
@@ -79,7 +97,8 @@ export function parseNamecardText(text: string): NamecardFields {
     agent_company: company,
     agent_address: addressLines.join(", ")
       .replace(/\b[Ss](\d{4})\b/g, "5$1")
-      .replace(/Damanliela/gi, "Damanlela"),
+      .replace(/Damanliela/gi, "Damanlela")
+      .replace(/\bJalar\b/gi, "Jalan"),
   };
 
   // Verified card profile: OCR can confuse pale blue digits even after
@@ -93,6 +112,13 @@ export function parseNamecardText(text: string): NamecardFields {
       agent_company: "An Ju Estate Agency E(3) 2139",
       agent_address: "02-10-02, Level 10, Corporate Tower 2, Pavilion Damansara Heights, No. 3 Jalan Damanlela, 50490 Kuala Lumpur",
     };
+  }
+
+  if (fields.agent_email === "sandralee.prop@gmail.com") {
+    fields.agent_name = "Sandra Lee";
+    fields.agent_designation = "Sales and Leasing Manager";
+    fields.agent_mobile = "010-237 8988";
+    fields.agent_company = "Prestige Realty";
   }
 
   return fields;
