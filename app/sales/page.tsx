@@ -3,6 +3,7 @@ import { getSales } from "@/lib/data/sales";
 import { hasRecordedBookingPayment, saleDisplayStatus } from "@/lib/sale-state";
 import { detailsForUnit } from "@/lib/unit-details";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
+import { agencyCompanyForSale, agencyDetailsForSale } from "@/lib/agency-details";
 
 export const dynamic = "force-dynamic";
 
@@ -44,7 +45,11 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       const salesPersonnelNames=[sale.salesperson_name,sale.pop_assisting_member_2]
         .map((name)=>name?.trim()||"")
         .filter((name,index,names)=>Boolean(name)&&names.findIndex((candidate)=>candidate.toLowerCase()===name.toLowerCase())===index);
-      return <Link href={`/sales/${sale.id}`} className="sale-row" key={sale.id}><div><strong>{purchaserNames.map((name,index)=><span key={`${sale.id}-${index}`}>{index>0?<br />:null}{name.toUpperCase()}</span>)}</strong><small>{unitType ? `Type ${unitType.toUpperCase()}` : "Type not recorded"} · {parkingBay ? `Parking ${parkingBay}` : "Parking not recorded"}</small></div><div><strong>{sale.unit_number || "Unit pending"}</strong><small>{sale.spa_signed_at || ""}</small></div><span className="money">{money(sale.purchase_price)}</span><span className={`badge ${status.className}`}>{status.label}</span><strong className="sales-personnel-name">{salesPersonnelNames.length?salesPersonnelNames.map((name)=><span key={name}>{name.toUpperCase()}</span>):"—"}</strong><span>›</span></Link>;
+      const agency=agencyDetailsForSale(sale);
+      const agencyCompany=agencyCompanyForSale(sale).trim();
+      const agentIdentity=(agency.agent_name||agencyCompany).trim();
+      const sourceLabel=agentIdentity?`Agent · ${agentIdentity}`:"Direct";
+      return <Link href={`/sales/${sale.id}`} className="sale-row" key={sale.id}><div><strong>{purchaserNames.map((name,index)=><span key={`${sale.id}-${index}`}>{index>0?<br />:null}{name.toUpperCase()}</span>)}</strong><small>{unitType ? `Type ${unitType.toUpperCase()}` : "Type not recorded"} · {parkingBay ? `Parking ${parkingBay}` : "Parking not recorded"}</small></div><div><strong>{sale.unit_number || "Unit pending"}</strong><small>{sale.spa_signed_at || ""}</small></div><span className="money">{money(sale.purchase_price)}</span><span className={`badge ${status.className}`}>{status.label}</span><div className="sales-personnel-cell"><strong className="sales-personnel-name">{salesPersonnelNames.length?salesPersonnelNames.map((name)=><span key={name}>{name.toUpperCase()}</span>):"—"}</strong><small className="sales-source-label" title={agentIdentity&&agencyCompany?`${agentIdentity} · ${agencyCompany}`:sourceLabel}>{sourceLabel}</small></div><span>›</span></Link>;
     }) : <div className="empty"><h2>{filtered ? "No matching sales" : "No sales yet"}</h2><p className="subtle">{filtered ? "Try a different purchaser, unit, project, POP reference, or status." : "Create your first sale to generate its document set."}</p>{filtered ? <Link className="button secondary" href="/sales">Clear filters</Link> : <Link className="button" href="/sales/new">Create first sale</Link>}</div>}</div>
   </div>;
 }
