@@ -59,8 +59,11 @@ export function popApprovalDate(text: string, proposalDate = "") {
     approvalStart = Math.max(0, signatureLabel - 350);
   }
 
-  const afterApproval = datesIn(text.slice(Math.max(0, approvalStart - 120), approvalStart + 1200));
-  // The proposal and final approval can legitimately be signed on the same
-  // day. Do not discard the approver's date merely because both values match.
-  return afterApproval.find(date => !proposalDate || date !== proposalDate) || afterApproval[0] || "";
+  // A date following the Approval heading is authoritative and may
+  // legitimately equal the proposal date.  Only inspect text before the
+  // heading as a fallback, and never recycle the proposal date from there.
+  const afterApproval = datesIn(text.slice(approvalStart, approvalStart + 1200));
+  if (afterApproval[0]) return afterApproval[0];
+  const beforeApproval = datesIn(text.slice(Math.max(0, approvalStart - 160), approvalStart));
+  return beforeApproval.find(date => !proposalDate || date !== proposalDate) || "";
 }
