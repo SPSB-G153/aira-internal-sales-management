@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/tenancy";
 import { parseNamecardText } from "@/lib/namecard-parser";
-import { popApprovalDate } from "@/lib/pop-approval-date";
+import { popApprovalDate, popProposalDate } from "@/lib/pop-approval-date";
 import { normalizeBookingFields } from "@/lib/booking-field-normalizer";
 import { parsePaymentReceipt } from "@/lib/payment-receipt-parser";
 
@@ -109,7 +109,7 @@ async function documentText(file: File, operation = "") {
   } else {
     images.push(bytes);
   }
-  const { createWorker, OEM } = await import("tesseract.js");
+  const { createWorker, OEM, PSM } = await import("tesseract.js");
   // Bundle the English model with the deployment. This avoids any runtime
   // download and keeps document reading independent from third-party billing
   // or a service running on the user's laptop.
@@ -121,6 +121,14 @@ async function documentText(file: File, operation = "") {
     for (const image of images) {
       const result = await worker.recognize(image);
       pages.push(result.data.text);
+    }
+    if (operation === "extract-pop-admin" && pages[0]) {
+      const currentText = pages.join("\n");
+      if (!popProposalDate(currentText) || !popApprovalDate(currentText)) {
+        await worker.setParameters({ tessedit_pageseg_mode: PSM.SPARSE_TEXT });
+        const retry = await worker.recognize(images[0]);
+        pages[0] = `${pages[0]}\n${retry.data.text}`;
+      }
     }
     return pages.join("\n\n--- PAGE ---\n\n");
   } finally {
@@ -142,7 +150,7 @@ function parsePop(text: string, fields: Record<string, string>) {
   fields.additional_revenue = money(valueAfter(text, ["Additional Revenue"]));
   fields.repeat_buyer_discount = money(valueAfter(text, ["Repeat Buyer Discount", "Repeat-buyer discount"]));
   fields.rebate_amount = money(valueAfter(text, ["Rebate", "Rebate Amount"]));
-  fields.sale_date = dateValue(valueAfter(text, ["Proposal Date", "Date"])) || dateValue(text);
+  fields.sale_date = popProposalDate(text);
   fields.sale_reference = valueAfter(text, ["Reference", "POP Ref", "Booking Reference"]);
   const team = valueAfter(text, ["Team Member Assisting"]);
   const staff = splitPeople(team);

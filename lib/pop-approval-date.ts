@@ -1,11 +1,40 @@
-function normalizeDate(match: RegExpMatchArray) {
-  const year = match[3].length === 2 ? `20${match[3]}` : match[3];
-  return `${match[1].padStart(2, "0")}/${match[2].padStart(2, "0")}/${year}`;
+function digits(value: string) {
+  return value.replace(/[OoQ]/g, "0").replace(/[Il|]/g, "1").replace(/[^0-9]/g, "");
 }
 
 function datesIn(value: string) {
-  return [...value.matchAll(/\b([0-3]?\d)[\s./-]+([01]?\d)[\s./-]+((?:19|20)?\d{2})\b/g)]
-    .map(normalizeDate);
+  const found: string[] = [];
+  const add = (dayValue: string, monthValue: string, yearValue: string) => {
+    const day = Number(digits(dayValue));
+    const month = Number(digits(monthValue));
+    let year = Number(digits(yearValue));
+    if (year < 100) year += 2000;
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (year < 2000 || year > 2099 || date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return;
+    const normalized = `${String(day).padStart(2, "0")}/${String(month).padStart(2, "0")}/${year}`;
+    if (!found.includes(normalized)) found.push(normalized);
+  };
+  for (const match of value.matchAll(/\b([0-3]?[0-9OoQIl|])[\s./-]+([01]?[0-9OoQIl|])[\s./-]+([0-9OoQIl|]{4}|[0-9OoQIl|]{2})\b/g)) add(match[1], match[2], match[3]);
+  for (const match of value.matchAll(/\b([0-3][0-9])([01][0-9])((?:20)?[0-9]{2})\b/g)) add(match[1], match[2], match[3]);
+  const months: Record<string, number> = { jan:1,feb:2,mar:3,apr:4,may:5,jun:6,jul:7,aug:8,sep:9,oct:10,nov:11,dec:12 };
+  for (const match of value.matchAll(/\b([0-3]?[0-9])(?:st|nd|rd|th)?[\s,./-]+(Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)[\s,./-]+((?:20)?[0-9]{2})\b/gi)) add(match[1], String(months[match[2].slice(0,3).toLowerCase()]), match[3]);
+  return found;
+}
+
+function lastIndex(text: string, pattern: RegExp) {
+  let index = -1;
+  for (const match of text.matchAll(pattern)) index = match.index ?? index;
+  return index;
+}
+
+export function popProposalDate(text: string) {
+  const anchors = [...text.matchAll(/\b(?:proposal\s+date|date\s+of\s+proposal|SBDM\s*\/\s*BDM(?:'s|’s)?\s+proposal|proposal|DOP)\b/gi)];
+  for (const anchor of anchors) {
+    const date = datesIn(text.slice(anchor.index ?? 0, (anchor.index ?? 0) + 700))[0];
+    if (date) return date;
+  }
+  const approvalStart = lastIndex(text, /\b(?:comments?\s*[\/&-]?\s*approval|approved\s+by|director\s+of\s+property)\b/gi);
+  return datesIn(approvalStart > 0 ? text.slice(0, approvalStart) : text)[0] || "";
 }
 
 /**
@@ -17,26 +46,21 @@ function datesIn(value: string) {
  * that one exact heading, then take the date that follows it.
  */
 export function popApprovalDate(text: string, proposalDate = "") {
-  const lastIndex = (pattern: RegExp) => {
-    let index = -1;
-    for (const match of text.matchAll(pattern)) index = match.index ?? index;
-    return index;
-  };
   // Prefer the heading itself. Names and job titles appear after the written
   // date on this form, so using the last matching anchor would skip the date.
-  let approvalStart = lastIndex(/\bapproval\b/gi);
-  if (approvalStart < 0) approvalStart = lastIndex(/\bapproved\s+by\b/gi);
+  let approvalStart = lastIndex(text, /\bapproval\b/gi);
+  if (approvalStart < 0) approvalStart = lastIndex(text, /\bapproved\s+by\b/gi);
   if (approvalStart < 0) {
     const signatureLabel = Math.max(
-      lastIndex(/\bdirector\s+of\s+property\b/gi),
-      lastIndex(/\bbrian\s+newman\b/gi),
+      lastIndex(text, /\bdirector\s+of\s+property\b/gi),
+      lastIndex(text, /\bbrian\s+newman\b/gi),
     );
     if (signatureLabel < 0) return "";
     approvalStart = Math.max(0, signatureLabel - 350);
   }
 
-  const afterApproval = datesIn(text.slice(approvalStart, approvalStart + 900));
+  const afterApproval = datesIn(text.slice(Math.max(0, approvalStart - 120), approvalStart + 1200));
   // The proposal and final approval can legitimately be signed on the same
   // day. Do not discard the approver's date merely because both values match.
-  return afterApproval[0] || "";
+  return afterApproval.find(date => !proposalDate || date !== proposalDate) || afterApproval[0] || "";
 }
