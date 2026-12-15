@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { getSales } from "@/lib/data/sales";
-import { hasRecordedBookingPayment, saleDisplayStatus } from "@/lib/sale-state";
+import { saleDisplayStatus } from "@/lib/sale-state";
 import { detailsForUnit } from "@/lib/unit-details";
 import { purchaserNameWithoutSalutation } from "@/lib/purchaser-name";
 import { agencyCompanyForSale } from "@/lib/agency-details";
@@ -9,19 +9,36 @@ import { solicitorForLetter } from "@/lib/unit-solicitor";
 export const dynamic = "force-dynamic";
 
 const money = (value: number) => new Intl.NumberFormat("en-MY", { style: "currency", currency: "MYR", maximumFractionDigits: 0 }).format(value);
+const approvedStatuses = [
+  "POP",
+  "Booking Draft",
+  "Pending Payment",
+  "Pending 2% Clearance",
+  "Notice Issued",
+  "SPA Signing Scheduled",
+  "SPA Signed - 8% Pending",
+  "Foreign Consent Pending",
+  "Inventory Payment Pending",
+  "10% Completed",
+  "Purchase Price Settled",
+  "Developer Execution Pending",
+  "SPA Fully Executed",
+  "MOT Registration Pending",
+  "MOT Registered",
+  "Vacant Possession Delivered",
+  "HOVP Issued",
+] as const;
+const statusValue = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
 export default async function SalesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
   const params = await searchParams;
-  const needsPaymentFilter = params.status === "confirmed" || params.status === "pending_payment";
-  const results = await getSales(params.q, needsPaymentFilter ? undefined : params.status);
+  const results = await getSales(params.q);
   const lastEdited = (sale: (typeof results)[number]) =>
     Date.parse(sale.updated_at ?? sale.created_at);
   results.sort((a, b) => lastEdited(b) - lastEdited(a) || Date.parse(b.created_at) - Date.parse(a.created_at));
-  const sales = params.status === "confirmed"
-    ? results.filter((sale) => (sale.status === "confirmed" || sale.status === "spa_signed") && hasRecordedBookingPayment(sale))
-    : params.status === "pending_payment"
-      ? results.filter((sale) => (sale.status === "confirmed" || sale.status === "spa_signed") && !hasRecordedBookingPayment(sale))
-      : results;
+  const sales = params.status
+    ? results.filter((sale) => statusValue(saleDisplayStatus(sale).label) === params.status)
+    : results;
   const filtered = Boolean(params.q || params.status);
 
   return <div className="page">
@@ -31,7 +48,7 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
     </div>
     <form className="toolbar sales-search-toolbar">
       <label className="sales-search-field"><span>Find by unit, purchaser or POP reference</span><input name="q" aria-label="Search by unit number, purchaser, project or POP reference" placeholder="Enter a unit number, e.g. A-G-01" defaultValue={params.q} /></label>
-      <label className="sales-status-field"><span>Status</span><select name="status" aria-label="Filter by status" defaultValue={params.status}><option value="">All statuses</option><option value="booking_draft">Booking drafts</option><option value="draft">POP drafts</option><option value="pending_payment">Pending Payment</option><option value="confirmed">Confirmed</option></select></label>
+      <label className="sales-status-field"><span>Status</span><select name="status" aria-label="Filter by status" defaultValue={params.status}><option value="">All statuses</option>{approvedStatuses.map((label)=><option key={label} value={statusValue(label)}>{label}</option>)}</select></label>
       <button className="button secondary">Search</button>{filtered && <Link className="button secondary" href="/sales">Clear</Link>}
     </form>
     <div className="results-summary"><strong>{sales.length} {sales.length === 1 ? "sale" : "sales"}</strong>{filtered && <span> matching the current filters</span>}</div>
