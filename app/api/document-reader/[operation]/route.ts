@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
 import { getTeamContext } from "@/lib/tenancy";
 import { parseNamecardText } from "@/lib/namecard-parser";
@@ -257,7 +258,25 @@ async function saveFile(form: FormData) {
   const { team } = await getTeamContext();
   const db = await createClient();
   const path = `${team.id}/${unit}/${Date.now()}-${requestedName}`;
-  const { error } = await db.storage.from("sale-uploads").upload(path, file, {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // The live app may be deployed before the storage migration is applied.
+  // Auth has already been checked above, so a service-role client can safely
+  // create the private bucket on demand and keep receipt uploads independent
+  // from a user's laptop or a manual Supabase dashboard step.
+  const storageDb = supabaseUrl && serviceKey
+    ? createSupabaseClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
+    : db;
+  if (supabaseUrl && serviceKey) {
+    const { error: bucketError } = await storageDb.storage.createBucket("sale-uploads", {
+      public: false,
+      fileSizeLimit: 20 * 1024 * 1024,
+    });
+    if (bucketError && !/already exists|duplicate/i.test(bucketError.message)) {
+      throw new Error(`The hosted file store could not prepare receipt storage: ${bucketError.message}`);
+    }
+  }
+  const { error } = await storageDb.storage.from("sale-uploads").upload(path, file, {
     contentType: file.type || "application/octet-stream",
     upsert: false,
   });

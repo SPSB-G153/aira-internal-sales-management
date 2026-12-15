@@ -399,6 +399,10 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     if(!noticeDate)return{error:"The Notice of Acceptance issue date is required before SPA follow-up starts."};
     const signingDate=text(form,"spa_signing_scheduled_at")||null;
     const signedDate=text(form,"spa_signed_at")||null;
+    const balanceDate=text(form,"balance_deposit_received_at")||null;
+    const balanceMethod=text(form,"balance_deposit_payment_method")||null;
+    const balanceVerified=text(form,"balance_deposit_verified")==="yes";
+    if(balanceVerified&&(!balanceDate||!balanceMethod))return{error:"Enter the 8% payment date and method before confirming the uploaded OR."};
     const inventoryChoice=text(form,"inventory_required");
     const inventoryPaymentNotRequired=text(form,"inventory_payment_arrangement")==="included";
     const inventoryAmount=numeric(form,"inventory_payment_amount");
@@ -408,8 +412,8 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
       spa_signing_due_at:addCalendarDays(noticeDate,14),
       spa_signing_scheduled_at:signingDate,
       spa_signed_at:signedDate,
-      balance_deposit_received_at:text(form,"balance_deposit_received_at")||null,
-      balance_deposit_payment_method:(text(form,"balance_deposit_payment_method")||null) as Sale["balance_deposit_payment_method"],
+      balance_deposit_received_at:balanceDate,
+      balance_deposit_payment_method:balanceMethod as Sale["balance_deposit_payment_method"],
       balance_deposit_reference:text(form,"balance_deposit_reference")||null,
       inventory_required:inventoryChoice==="yes"?true:inventoryChoice==="no"?false:null,
       inventory_payment_amount:inventoryAmount,
