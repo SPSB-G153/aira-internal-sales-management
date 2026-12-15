@@ -50,7 +50,7 @@ h3 { margin:0; font-size:16px; }
 .sale-row strong,.sale-row small { display:block; }
 .sale-row small { color:var(--muted); margin-top:4px; }
 .sales-registry-list .sales-list-head,.sales-registry-list .sale-row { grid-template-columns:minmax(220px,1.15fr) minmax(118px,.62fr) minmax(138px,.66fr) 180px minmax(125px,160px) 14px; }
-.sales-registry-list .sale-row>.badge { box-sizing:border-box; width:180px; min-height:48px; justify-content:flex-start; padding:8px 14px; text-align:left; }
+.sales-registry-list .sale-row>.badge { box-sizing:border-box; width:180px; min-height:48px; justify-content:center; padding:8px 14px; text-align:center; }
 .sales-personnel-name { font-size:13px; font-weight:400; line-height:1.35; letter-spacing:0; overflow-wrap:anywhere; }
 .sales-personnel-name>span { display:block; }
 .sales-personnel-cell { min-width:0; }
@@ -478,7 +478,7 @@ h3 { margin:0; font-size:16px; }
   .sales-registry-list .sale-row>*:nth-child(5) { display:none; }
   .sale-row strong,.sale-row small { overflow-wrap:anywhere; }
   .badge { flex:0 0 auto; padding:6px 9px; }
-  .sales-registry-list .sale-row>.badge { width:auto; min-height:0; justify-content:flex-start; padding:6px 9px; text-align:left; }
+  .sales-registry-list .sale-row>.badge { width:auto; min-height:0; justify-content:center; padding:6px 9px; text-align:center; }
   .detail-grid { grid-template-columns:minmax(0,1fr); gap:18px; }
   .spa-timeline { grid-template-columns:1fr; }.spa-timeline>span { transform:rotate(90deg); width:max-content; }.tracker-fields { grid-template-columns:1fr; }
   .dashboard-grid,.team-grid { grid-template-columns:minmax(0,1fr); gap:16px; }
