@@ -253,8 +253,10 @@ function parseFields(operation: string, text: string, names: string[]) {
 async function saveFile(form: FormData) {
   const file = form.get("file");
   if (!(file instanceof File) || !file.size) return NextResponse.json({ detail: "Please select a file." }, { status: 400 });
+  if (file.size > 20 * 1024 * 1024) return NextResponse.json({ detail: "This file is larger than 20 MB. Please reduce its size and try again." }, { status: 413 });
   const unit = safeName(String(form.get("unit_number") || "unassigned"));
   const requestedName = safeName(String(form.get("filename") || file.name));
+  const saleId = String(form.get("sale_id") || "").trim();
   const { team } = await getTeamContext();
   const db = await createClient();
   const path = `${team.id}/${unit}/${Date.now()}-${requestedName}`;
@@ -267,21 +269,55 @@ async function saveFile(form: FormData) {
   const storageDb = supabaseUrl && serviceKey
     ? createSupabaseClient(supabaseUrl, serviceKey, { auth: { persistSession: false } })
     : db;
-  if (supabaseUrl && serviceKey) {
-    const { error: bucketError } = await storageDb.storage.createBucket("sale-uploads", {
-      public: false,
-      fileSizeLimit: 20 * 1024 * 1024,
-    });
-    if (bucketError && !/already exists|duplicate/i.test(bucketError.message)) {
-      throw new Error(`The hosted file store could not prepare receipt storage: ${bucketError.message}`);
+  let storageError = "";
+  try {
+    if (supabaseUrl && serviceKey) {
+      const { error: bucketError } = await storageDb.storage.createBucket("sale-uploads", {
+        public: false,
+        fileSizeLimit: 20 * 1024 * 1024,
+      });
+      if (bucketError && !/already exists|duplicate/i.test(bucketError.message)) storageError = bucketError.message;
     }
+    if (!storageError) {
+      const { error } = await storageDb.storage.from("sale-uploads").upload(path, file, {
+        contentType: file.type || "application/octet-stream",
+        upsert: false,
+      });
+      if (!error) return NextResponse.json({ ok: true, saved_path: path, storage: "bucket" });
+      storageError = error.message;
+    }
+  } catch (error) {
+    storageError = error instanceof Error ? error.message : "Hosted storage is unavailable.";
   }
-  const { error } = await storageDb.storage.from("sale-uploads").upload(path, file, {
-    contentType: file.type || "application/octet-stream",
-    upsert: false,
-  });
-  if (error) throw new Error(`The hosted file store could not save this document: ${error.message}`);
-  return NextResponse.json({ ok: true, saved_path: path });
+
+  // Keep the proof with the sale even when the optional Storage bucket has
+  // not been provisioned. This hidden evidence record is team-protected by
+  // the same RLS policies as every other sale document.
+  if (!saleId) throw new Error(`The hosted file store could not save this document: ${storageError}`);
+  const { data: sale, error: saleError } = await db.from("sales").select("id").eq("team_id", team.id).eq("id", saleId).maybeSingle();
+  if (saleError || !sale) throw new Error("The proof could not be linked to this sale.");
+  const { data: existing, error: existingError } = await db.from("documents").select("id,content").eq("team_id", team.id).eq("sale_id", saleId).eq("document_type", "uploaded_evidence").maybeSingle();
+  if (existingError) throw new Error(existingError.message);
+  const existingContent = (existing?.content || {}) as Record<string, unknown>;
+  const priorUploads = Array.isArray(existingContent.uploads) ? existingContent.uploads : [];
+  const bytes = Buffer.from(await file.arrayBuffer());
+  const evidence = {
+    filename: requestedName,
+    content_type: file.type || "application/octet-stream",
+    size: file.size,
+    uploaded_at: new Date().toISOString(),
+    data_url: `data:${file.type || "application/octet-stream"};base64,${bytes.toString("base64")}`,
+  };
+  const content = { ...existingContent, unit_number: unit, uploads: [...priorUploads, evidence] };
+  if (existing) {
+    const { error } = await db.from("documents").update({ content }).eq("team_id", team.id).eq("id", existing.id);
+    if (error) throw new Error(error.message);
+  } else {
+    const { data: { user } } = await db.auth.getUser();
+    const { error } = await db.from("documents").insert({ team_id: team.id, user_id: user?.id ?? null, sale_id: saleId, document_type: "uploaded_evidence", content, status: "reviewed", generated_at: new Date().toISOString() });
+    if (error) throw new Error(error.message);
+  }
+  return NextResponse.json({ ok: true, saved_path: `sale-evidence/${saleId}/${requestedName}`, storage: "sale_record" });
 }
 
 export async function GET() {

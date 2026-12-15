@@ -20,6 +20,7 @@ export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; 
         throw new Error("Please select the clearance letter in PDF format.");
       }
       const body = new FormData();
+      body.set("sale_id", saleId);
       body.set("unit_number", unitNumber);
       body.set("filename", `Clearance Letter - ${file.name}`);
       body.set("file", file, file.name);

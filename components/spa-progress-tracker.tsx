@@ -52,7 +52,7 @@ export function SpaProgressTracker({sale,noticeIssuedAt,inventoryLetterId,showUn
     setUploadMessage("");setUploadError("");
     try{
       const label=kind==="transmittal"?`Other correspondence - ${file.name}`:`${kind==="balance"?"SPA Balance 8 Percent":kind==="inventory"?"Inventory Payment":"Foreign Consent Approval"} - ${file.name}`;
-      const body=new FormData();body.set("unit_number",sale.unit_number||sale.sale_reference);body.set("filename",label);body.set("file",file,file.name);
+      const body=new FormData();body.set("sale_id",sale.id);body.set("unit_number",sale.unit_number||sale.sale_reference);body.set("filename",label);body.set("file",file,file.name);
       const response=await fetch(`${privateReaderUrl()}/save-file`,{method:"POST",body});const result=await response.json();if(!response.ok)throw new Error(result.detail||"The file could not be saved.");
       await recordTransmittalUpload(sale.id,label);
       if(kind==="balance"){
