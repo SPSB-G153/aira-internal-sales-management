@@ -1,14 +1,54 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import sharp from "sharp";
 import { katSignaturePath } from "./spa-prepared-signature";
+import { createPopPdf, type PopValues } from "./pop-pdf";
+import type { UploadedEvidence } from "./data/documents";
 
 const text=(content:Record<string,unknown>,key:string)=>content[key]==null?"":String(content[key]);
 const money=(value:number)=>new Intl.NumberFormat("en-MY",{maximumFractionDigits:0}).format(value);
 const shortDate=(value:unknown)=>typeof value==="string"&&value?`${value.slice(8,10)}.${value.slice(5,7)}.${value.slice(2,4)}`:"";
 const longDate=(value:unknown)=>typeof value==="string"&&value?`${value.slice(8,10)}/${value.slice(5,7)}/${value.slice(0,4)}`:"";
 
-export async function createSpaSigningChecklistPdf(content:Record<string,unknown>){
+const number=(content:Record<string,unknown>,key:string)=>typeof content[key]==="number"?content[key] as number:Number(content[key]||0)||0;
+const SHOW_SIGNATURE_PAGE=false;
+
+function popValues(content:Record<string,unknown>):PopValues{
+  const purchasers=[text(content,"customer_name"),text(content,"customer_name_2"),text(content,"customer_name_3")].filter(Boolean);
+  return{
+    agent:text(content,"pop_introduction_agent")||"NOT APPLICABLE",
+    spsb:text(content,"pop_introduction_spsb")||"DIRECT SALES",
+    salesperson:text(content,"salesperson_name"),
+    secondAssistant:text(content,"salesperson_name_2"),
+    saleDate:text(content,"sale_date"),
+    purchaser:purchasers.map((name,index)=>`${index+1}. ${name}`).join("\n"),
+    unit:text(content,"unit_number"),unitType:text(content,"unit_type").toUpperCase(),size:number(content,"floor_area"),
+    approvedPrice:number(content,"approved_selling_price")||number(content,"purchase_price"),
+    proposedPrice:number(content,"purchase_price"),additionalRevenue:number(content,"additional_revenue"),
+    discount:number(content,"repeat_buyer_discount"),rebate:number(content,"rebate_amount"),
+    proposalNote:text(content,"proposal_note"),conditionsNote:text(content,"conditions_note"),commentsNote:text(content,"comments_note"),
+  };
+}
+
+export async function createChecklistPopPdf(content:Record<string,unknown>,popSource?:UploadedEvidence|null){
+  if(popSource?.contentType==="application/pdf")return popSource.bytes;
+  if(popSource?.contentType.startsWith("image/")){
+    const output=await PDFDocument.create();const png=await sharp(popSource.bytes).png().toBuffer();const image=await output.embedPng(png);
+    const page=output.addPage([595.28,841.89]);const scale=Math.min(555.28/image.width,801.89/image.height);
+    const width=image.width*scale,height=image.height*scale;
+    page.drawImage(image,{x:(page.getWidth()-width)/2,y:(page.getHeight()-height)/2,width,height});return output.save();
+  }
+  const template=await readFile(path.join(process.cwd(),"public","templates","approved-pop.pdf"));
+  return createPopPdf(template,popValues(content));
+}
+
+async function appendPop(pdf:PDFDocument,content:Record<string,unknown>,popSource?:UploadedEvidence|null){
+  const popPdf=await createChecklistPopPdf(content,popSource);const source=await PDFDocument.load(popPdf,{ignoreEncryption:true});
+  const pages=await pdf.copyPages(source,source.getPageIndices());pages.forEach(page=>pdf.addPage(page));
+}
+
+export async function createSpaSigningChecklistPdf(content:Record<string,unknown>,popSource?:UploadedEvidence|null){
   const template=await readFile(path.join(process.cwd(),"public","templates","SPA_Signing_Checklist.pdf"));
   const pdf=await PDFDocument.load(template);const page=pdf.getPage(0);const font=await pdf.embedFont(StandardFonts.Helvetica);const headingFont=await pdf.embedFont(StandardFonts.HelveticaBold);
   const price=typeof content.purchase_price==="number"?content.purchase_price:0;
@@ -41,7 +81,7 @@ export async function createSpaSigningChecklistPdf(content:Record<string,unknown
   datedLine(offerDate,176,440,154);
   datedLine(longDate(content.notice_issued_at),189,420,141);
   const preparedDate = text(content,"prepared_signature_date");
-  if (preparedDate) {
+  if (SHOW_SIGNATURE_PAGE&&preparedDate) {
     const signoffPage = pdf.getPage(1);
     signoffPage.drawSvgPath(katSignaturePath, {
       x:42, y:signoffPage.getHeight()-94, scale:0.30,
@@ -49,5 +89,6 @@ export async function createSpaSigningChecklistPdf(content:Record<string,unknown
     });
     signoffPage.drawText(preparedDate, {x:71,y:signoffPage.getHeight()-135,size:9.5,font,color:ink});
   }
+  if(!SHOW_SIGNATURE_PAGE){pdf.removePage(1);await appendPop(pdf,content,popSource);}
   return pdf.save();
 }

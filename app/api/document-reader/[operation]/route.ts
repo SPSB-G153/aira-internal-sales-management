@@ -257,6 +257,7 @@ async function saveFile(form: FormData) {
   const unit = safeName(String(form.get("unit_number") || "unassigned"));
   const requestedName = safeName(String(form.get("filename") || file.name));
   const saleId = String(form.get("sale_id") || "").trim();
+  const persistWithSale = String(form.get("persist_with_sale") || "") === "yes";
   const { team } = await getTeamContext();
   const db = await createClient();
   const path = `${team.id}/${unit}/${Date.now()}-${requestedName}`;
@@ -283,8 +284,9 @@ async function saveFile(form: FormData) {
         contentType: file.type || "application/octet-stream",
         upsert: false,
       });
-      if (!error) return NextResponse.json({ ok: true, saved_path: path, storage: "bucket" });
-      storageError = error.message;
+      if (!error && !persistWithSale) return NextResponse.json({ ok: true, saved_path: path, storage: "bucket" });
+      if (!error) storageError = "";
+      else storageError = error.message;
     }
   } catch (error) {
     storageError = error instanceof Error ? error.message : "Hosted storage is unavailable.";
@@ -317,7 +319,7 @@ async function saveFile(form: FormData) {
     const { error } = await db.from("documents").insert({ team_id: team.id, user_id: user?.id ?? null, sale_id: saleId, document_type: "uploaded_evidence", content, status: "reviewed", generated_at: new Date().toISOString() });
     if (error) throw new Error(error.message);
   }
-  return NextResponse.json({ ok: true, saved_path: `sale-evidence/${saleId}/${requestedName}`, storage: "sale_record" });
+  return NextResponse.json({ ok: true, saved_path: `sale-evidence/${saleId}/${requestedName}`, storage: persistWithSale&&!storageError?"bucket_and_sale_record":"sale_record" });
 }
 
 export async function GET() {

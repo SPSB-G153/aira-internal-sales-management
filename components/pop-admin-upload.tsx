@@ -92,6 +92,7 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
 }) {
   const input = useRef<HTMLInputElement>(null);
   const namecardInput = useRef<HTMLInputElement>(null);
+  const uploadedPopFile = useRef<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [busySource, setBusySource] = useState<"pop" | "namecard" | null>(null);
   const [reviewSource, setReviewSource] = useState<"POP Form" | "namecard">("POP Form");
@@ -136,6 +137,7 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
     }
     setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"}…`);
     try {
+      if(source==="pop")uploadedPopFile.current=file;
       const endpoint = source === "pop" ? "extract-pop-admin" : "extract-namecard-admin";
       let extracted: Extraction;
       try {
@@ -271,22 +273,35 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
       onUseFields(fields);
       window.setTimeout(() => document.getElementById("booking-form-upload")?.scrollIntoView({ behavior: "smooth", block: "center" }), 0);
       const saved = await saveUploadedPopDetails(fields);
-      if (saved.saleId) onUseFields({ ...fields, id: saved.saleId });
+      if (saved.saleId) {
+        onUseFields({ ...fields, id: saved.saleId });
+        const sourceError=await saveUploadedPopSource(saved.saleId,fields.unit_number||"");
+        if(sourceError)setMessage(sourceError);
+      }
       else setMessage(saved.error || "The POP details could not be saved. Please upload the POP again before finishing the booking.");
       return;
     }
     setBusy(true);
     setMessage("Saving the POP administration details to the booking and letters…");
     const saved = await savePopAdminDetails(saleId, fields);
+    const sourceError=!saved.error?await saveUploadedPopSource(saleId||"",fields.unit_number||_unitNumber||""):null;
     setBusy(false);
     if (!saved.error) onUseFields(fields);
     if (saved.agencyAppointmentLetterId || saved.agentLetterId) {
       setResult(null);
       setAgentDocuments({ appointment: saved.agencyAppointmentLetterId, fee: saved.agentLetterId });
-      setMessage("Details saved. Both agent letters are ready to preview and download.");
+      setMessage(sourceError||"Details saved. Both agent letters are ready to preview and download.");
       return;
     }
-    setMessage(saved.error || "POP administration details saved and reflected in the booking and letters.");
+    setMessage(sourceError||saved.error || "POP administration details saved and reflected in the booking and letters.");
+  }
+
+  async function saveUploadedPopSource(targetSaleId:string,unitNumber:string){
+    const file=uploadedPopFile.current;if(!file)return null;
+    const body=new FormData();body.set("sale_id",targetSaleId);body.set("unit_number",unitNumber);body.set("filename",`Uploaded POP - ${file.name}`);body.set("persist_with_sale","yes");body.set("file",file,file.name);
+    const response=await fetch(`${privateReaderUrl()}/save-file`,{method:"POST",body});
+    if(!response.ok){const result=await response.json().catch(()=>({}));return result.detail||"The POP details were saved, but the uploaded POP source could not be retained.";}
+    return null;
   }
 
   return <div className="booking-upload">

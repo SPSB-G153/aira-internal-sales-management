@@ -8,6 +8,18 @@ import { hasRecordedBookingPayment } from "@/lib/sale-state";
 import { spaPreparedDate } from "@/lib/spa-prepared-signature";
 import { popApprovalFromDocuments } from "@/lib/verified-pop-approvals";
 const agentDocumentTypes=["agency_appointment_letter","agent_commission_letter"] as const;
+export type UploadedEvidence={filename:string;contentType:string;bytes:Uint8Array};
+export async function getLatestUploadedEvidence(saleId:string,filenamePrefix:string):Promise<UploadedEvidence|null>{
+  const db=await createClient();const{team}=await getTeamContext();
+  const{data,error}=await db.from("documents").select("content").eq("team_id",team.id).eq("sale_id",saleId).eq("document_type","uploaded_evidence").maybeSingle();
+  if(error)throw new Error(error.message);
+  const uploads=Array.isArray(data?.content?.uploads)?data.content.uploads as Array<Record<string,unknown>>:[];
+  const wanted=[...uploads].reverse().find(item=>String(item.filename||"").toLowerCase().startsWith(filenamePrefix.toLowerCase()));
+  if(!wanted)return null;
+  const dataUrl=String(wanted.data_url||"");const match=dataUrl.match(/^data:([^;]+);base64,([\s\S]+)$/);
+  if(!match)return null;
+  return{filename:String(wanted.filename||"upload"),contentType:match[1],bytes:new Uint8Array(Buffer.from(match[2],"base64"))};
+}
 export async function getDocuments(saleId?:string){const db=await createClient();const{team,role,isDemo}=await getTeamContext();const canAccessAgentLetter=role==="owner"||isDemo;let q=db.from("documents").select("*").eq("team_id",team.id).order("created_at",{ascending:false});if(saleId)q=q.eq("sale_id",saleId);const{data,error}=await q;if(error)throw new Error(error.message);const documents=((data??[])as SaleDocument[]).filter(doc=>!doc.content?.uploaded_pop_metadata&&documentOrder.includes(doc.document_type)&&(!agentDocumentTypes.includes(doc.document_type as typeof agentDocumentTypes[number])||(canAccessAgentLetter&&hasExternalAgent(doc.content))));return saleId?documents.sort((a,b)=>documentOrder.indexOf(a.document_type)-documentOrder.indexOf(b.document_type)):documents}
 export async function ensureAgentCommissionDocument(sale:Sale){
   const db=await createClient();const{team}=await getTeamContext();

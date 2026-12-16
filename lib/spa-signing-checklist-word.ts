@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
+import { pdf as renderPdf } from "pdf-to-img";
+import sharp from "sharp";
+import { createChecklistPopPdf } from "./spa-signing-checklist-pdf";
+import type { UploadedEvidence } from "./data/documents";
 
 const text=(content:Record<string,unknown>,key:string,fallback="")=>content[key]==null||content[key]===""?fallback:String(content[key]);
 const amount=(value:unknown)=>typeof value==="number"?new Intl.NumberFormat("en-MY",{maximumFractionDigits:0}).format(value):"";
@@ -102,7 +106,37 @@ function fillPreparedSignature(xml: string, date: string) {
   });
 }
 
-export async function createSpaSigningChecklistWord(content:Record<string,unknown>){
+const SHOW_SIGNATURE_PAGE=false;
+
+function popImageParagraph(relationshipId:string,width:number,height:number,index:number){
+  const maxWidth=6649000,maxHeight=8950000;const scale=Math.min(maxWidth/width,maxHeight/height);
+  const cx=Math.round(width*scale),cy=Math.round(height*scale);
+  return `<w:p><w:pPr><w:pageBreakBefore/><w:jc w:val="center"/><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${9000+index}" name="Uploaded POP page ${index}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="Uploaded POP page ${index}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${relationshipId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`;
+}
+
+async function replaceSignaturePageWithPop(zip:JSZip,xml:string,content:Record<string,unknown>,popSource?:UploadedEvidence|null){
+  const pageBreak=xml.indexOf('<w:br w:type="page"/>');const section=xml.lastIndexOf("<w:sectPr");
+  if(pageBreak<0||section<0)return xml;
+  const paragraphMatches=[...xml.slice(0,pageBreak).matchAll(/<w:p(?:\s[^>]*)?>/g)];
+  const pageBreakParagraph=paragraphMatches.at(-1)?.index??-1;if(pageBreakParagraph<0)return xml;
+  const popPdf=await createChecklistPopPdf(content,popSource);const document=await renderPdf(Buffer.from(popPdf),{scale:1.65,format:"png"});
+  const paragraphs:string[]=[];
+  try{
+    for(let page=1;page<=document.length;page++){
+      const png=await document.getPage(page);const metadata=await sharp(png).metadata();const relationshipId=`rIdUploadedPop${page}`;
+      zip.file(`word/media/uploaded-pop-${page}.png`,png);
+      paragraphs.push(popImageParagraph(relationshipId,metadata.width||1200,metadata.height||1697,page));
+    }
+  }finally{await document.destroy();}
+  const relFile=zip.file("word/_rels/document.xml.rels");if(!relFile)throw new Error("SPA checklist relationships are incomplete.");
+  let relationships=await relFile.async("string");
+  relationships=relationships.replace("</Relationships>",paragraphs.map((_item,index)=>`<Relationship Id="rIdUploadedPop${index+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/uploaded-pop-${index+1}.png"/>`).join("")+"</Relationships>");
+  zip.file("word/_rels/document.xml.rels",relationships);
+  const typesFile=zip.file("[Content_Types].xml");if(typesFile){let types=await typesFile.async("string");if(!types.includes('Extension="png"'))types=types.replace("</Types>",'<Default Extension="png" ContentType="image/png"/></Types>');zip.file("[Content_Types].xml",types);}
+  return xml.slice(0,pageBreakParagraph)+paragraphs.join("")+xml.slice(section);
+}
+
+export async function createSpaSigningChecklistWord(content:Record<string,unknown>,popSource?:UploadedEvidence|null){
   const template=await readFile(path.join(process.cwd(),"public","templates","SPA_Signing_Checklist.docx"));
   const zip=await JSZip.loadAsync(template);const file=zip.file("word/document.xml");if(!file)throw new Error("SPA checklist template is incomplete.");
   let xml=await file.async("string");
@@ -133,7 +167,8 @@ export async function createSpaSigningChecklistWord(content:Record<string,unknow
       '<w:r><w:rPr><w:rFonts w:ascii="Brush Script MT" w:hAnsi="Brush Script MT" w:cs="Brush Script MT"/><w:b/><w:bCs/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>Kat</w:t></w:r>'
       + (suffix ? '<w:r>' + properties + '<w:t>' + suffix + '</w:t></w:r>' : ""));
   xml=preserveApprovedSideIndent(xml);
-  xml=fillPreparedSignature(xml,text(content,"prepared_signature_date"));
+  if(SHOW_SIGNATURE_PAGE)xml=fillPreparedSignature(xml,text(content,"prepared_signature_date"));
+  else xml=await replaceSignaturePageWithPop(zip,xml,content,popSource);
   zip.file("word/document.xml",xml);
   return new Uint8Array(await zip.generateAsync({type:"uint8array",compression:"DEFLATE"}));
 }
