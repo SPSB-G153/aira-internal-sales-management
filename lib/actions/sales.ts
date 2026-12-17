@@ -410,7 +410,8 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     const inventoryChoice=text(form,"inventory_required");
     const inventoryPaymentNotRequired=text(form,"inventory_payment_arrangement")==="included";
     const inventoryAmount=numeric(form,"inventory_payment_amount");
-    const foreignConsentRequired=requiresForeignConsent(sale);
+    const foreignConsentChoice=text(form,"foreign_consent_required");
+    const foreignConsentRequired=foreignConsentChoice==="yes"?true:foreignConsentChoice==="no"?false:requiresForeignConsent(sale);
     const values:Partial<Sale>={
       notice_issued_at:noticeDate,
       spa_signing_due_at:addCalendarDays(noticeDate,14),
