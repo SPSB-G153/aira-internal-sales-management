@@ -403,8 +403,10 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     const balanceMethod=text(form,"balance_deposit_payment_method")||null;
     const balanceVerified=text(form,"balance_deposit_verified")==="yes";
     const balanceReceiptAmount=numeric(form,"balance_receipt_amount");
+    const completedDocumentsDate=text(form,"spa_developer_executed_at")||null;
     if(balanceVerified&&(!balanceDate||!balanceMethod))return{error:"Enter the 8% payment date and method before confirming the uploaded OR."};
     if(balanceVerified&&balanceReceiptAmount!==null&&Math.abs(balanceReceiptAmount-sale.purchase_price*.08)>=.01)return{error:`The uploaded OR amount does not match the expected 8% balance. It has not been recorded.`};
+    if(completedDocumentsDate&&!balanceVerified)return{error:"Confirm the completed 8% payment before recording the SPA and MOT received date."};
     const inventoryChoice=text(form,"inventory_required");
     const inventoryPaymentNotRequired=text(form,"inventory_payment_arrangement")==="included";
     const inventoryAmount=numeric(form,"inventory_payment_amount");
@@ -428,7 +430,7 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
       // A contractual due date is not proof that the purchase price was
       // received.  Clearance/HOVP must never advance merely because a due
       // date was displayed or amended in the tracker.
-      spa_developer_executed_at:text(form,"spa_developer_executed_at")||null,
+      spa_developer_executed_at:completedDocumentsDate,
       ...(signedDate?{status:"spa_signed" as const}:{status:sale.status==="spa_signed"?"confirmed" as const:sale.status}),
     };
     const updated=await updateSaleIgnoringUnavailableTrackerColumns(id,values);
