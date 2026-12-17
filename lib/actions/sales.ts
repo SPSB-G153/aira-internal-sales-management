@@ -402,7 +402,9 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     const balanceDate=text(form,"balance_deposit_received_at")||null;
     const balanceMethod=text(form,"balance_deposit_payment_method")||null;
     const balanceVerified=text(form,"balance_deposit_verified")==="yes";
+    const balanceReceiptAmount=numeric(form,"balance_receipt_amount");
     if(balanceVerified&&(!balanceDate||!balanceMethod))return{error:"Enter the 8% payment date and method before confirming the uploaded OR."};
+    if(balanceVerified&&balanceReceiptAmount!==null&&Math.abs(balanceReceiptAmount-sale.purchase_price*.08)>=.01)return{error:`The uploaded OR amount does not match the expected 8% balance. It has not been recorded.`};
     const inventoryChoice=text(form,"inventory_required");
     const inventoryPaymentNotRequired=text(form,"inventory_payment_arrangement")==="included";
     const inventoryAmount=numeric(form,"inventory_payment_amount");
@@ -412,9 +414,9 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
       spa_signing_due_at:addCalendarDays(noticeDate,14),
       spa_signing_scheduled_at:signingDate,
       spa_signed_at:signedDate,
-      balance_deposit_received_at:balanceDate,
-      balance_deposit_payment_method:balanceMethod as Sale["balance_deposit_payment_method"],
-      balance_deposit_reference:text(form,"balance_deposit_reference")||null,
+      balance_deposit_received_at:balanceVerified?balanceDate:null,
+      balance_deposit_payment_method:(balanceVerified?balanceMethod:null) as Sale["balance_deposit_payment_method"],
+      balance_deposit_reference:balanceVerified?(text(form,"balance_deposit_reference")||null):null,
       inventory_required:inventoryChoice==="yes"?true:inventoryChoice==="no"?false:null,
       inventory_payment_amount:inventoryAmount,
       inventory_payment_received_at:inventoryPaymentNotRequired?null:text(form,"inventory_payment_received_at")||null,
