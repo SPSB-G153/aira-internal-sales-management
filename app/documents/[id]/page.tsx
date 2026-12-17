@@ -14,6 +14,7 @@ import { buildDocumentSnapshot } from "@/lib/templates";
 import { mergeDocumentContent } from "@/lib/document-content";
 import { downloadFilename } from "@/lib/download-filename";
 import { ExactPdfPagePreview } from "@/components/exact-pop-preview";
+import { SpaChecklistWordDownload } from "@/components/spa-checklist-word-download";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const bookingPdf = `/api/documents/${id}/booking-pdf`;
   const popPdf = `/api/documents/${id}/pop-pdf`;
   const spaPdf = `/api/documents/${id}/spa-checklist-pdf`;
+  const spaPopSource = `/api/documents/${id}/spa-checklist-pop-image`;
   const wordUrl = `/api/documents/${id}/word?layout=2026-10-13-agent-acceptance-3&salesperson=${encodeURIComponent(sale.salesperson_name || "")}`;
   const wordFilename = downloadFilename(documentNames[doc.document_type], "docx", currentSaleContent);
   const canDownloadWord = team.role === "owner" || team.isDemo;
@@ -45,7 +47,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   </div>;
 
   if (isSpaChecklist) return <div className="page letter-wrap">
-    <div className="page-header no-print booking-page-header"><div><p className="eyebrow">{sale.sale_reference}</p><h1>SPA Signing Checklist</h1><p className="subtle">The preview, printable PDF and editable Word file all follow the uploaded checklist format.</p></div><div className="form-actions booking-actions"><Link href={`/sales/${sale.id}`} className="button secondary">Back to sale</Link><PrintButton label="Print / Save PDF"/>{canDownloadWord && <a href={wordUrl} download={wordFilename} className="button secondary">Download Word</a>} {doc.status !== "reviewed" && <form action={review}><button className="button accent">Mark reviewed</button></form>}</div></div>
+    <div className="page-header no-print booking-page-header"><div><p className="eyebrow">{sale.sale_reference}</p><h1>SPA Signing Checklist</h1><p className="subtle">The preview, printable PDF and editable Word file all follow the uploaded checklist format.</p></div><div className="form-actions booking-actions"><Link href={`/sales/${sale.id}`} className="button secondary">Back to sale</Link><PrintButton label="Print / Save PDF"/>{canDownloadWord && <SpaChecklistWordDownload wordUrl={wordUrl} popUrl={spaPopSource} filename={wordFilename}/>} {doc.status !== "reviewed" && <form action={review}><button className="button accent">Mark reviewed</button></form>}</div></div>
     <div className="template-preview spa-app-preview"><p className="template-preview-note no-print">Page 1 is the approved checklist. Page 2 is the exact uploaded POP.</p><div className="spa-exact-pdf-preview"><article className="spa-checklist-page spa-exact-pdf-page"><ExactPdfPagePreview src={`${spaPdf}?preview=1`} pageNumber={1} label="Approved SPA Signing Checklist"/></article><article className="spa-checklist-page spa-exact-pdf-page"><ExactPdfPagePreview src={`${spaPdf}?preview=1`} pageNumber={2} label="Uploaded Prospect Offer Proposal Form"/></article></div></div>
   </div>;
 

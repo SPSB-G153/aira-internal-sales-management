@@ -119,15 +119,21 @@ async function replaceSignaturePageWithPop(zip:JSZip,xml:string,content:Record<s
   if(pageBreak<0||section<0)return xml;
   const paragraphMatches=[...xml.slice(0,pageBreak).matchAll(/<w:p(?:\s[^>]*)?>/g)];
   const pageBreakParagraph=paragraphMatches.at(-1)?.index??-1;if(pageBreakParagraph<0)return xml;
-  const popPdf=await createChecklistPopPdf(content,popSource);const document=await renderPdf(Buffer.from(popPdf),{scale:1.65,format:"png"});
   const paragraphs:string[]=[];
-  try{
-    for(let page=1;page<=document.length;page++){
-      const png=await document.getPage(page);const metadata=await sharp(png).metadata();const relationshipId=`rIdUploadedPop${page}`;
+  const addPage=async(png:Uint8Array,page:number)=>{
+      const metadata=await sharp(png).metadata();const relationshipId=`rIdUploadedPop${page}`;
       zip.file(`word/media/uploaded-pop-${page}.png`,png);
       paragraphs.push(popImageParagraph(relationshipId,metadata.width||1200,metadata.height||1697,page));
+  };
+  if(popSource?.contentType.startsWith("image/")){
+    const png=new Uint8Array(await sharp(popSource.bytes).png().toBuffer());
+    await addPage(png,1);
+  }else{
+    const popPdf=await createChecklistPopPdf(content,popSource);const document=await renderPdf(Buffer.from(popPdf),{scale:1.65,format:"png"});
+    try{
+      for(let page=1;page<=document.length;page++)await addPage(await document.getPage(page),page);
+    }finally{await document.destroy();}
     }
-  }finally{await document.destroy();}
   const relFile=zip.file("word/_rels/document.xml.rels");if(!relFile)throw new Error("SPA checklist relationships are incomplete.");
   let relationships=await relFile.async("string");
   relationships=relationships.replace("</Relationships>",paragraphs.map((_item,index)=>`<Relationship Id="rIdUploadedPop${index+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/uploaded-pop-${index+1}.png"/>`).join("")+"</Relationships>");
