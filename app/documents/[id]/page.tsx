@@ -34,7 +34,6 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const bookingPdf = `/api/documents/${id}/booking-pdf`;
   const popPdf = `/api/documents/${id}/pop-pdf`;
   const spaPdf = `/api/documents/${id}/spa-checklist-pdf`;
-  const spaPopImage = `/api/documents/${id}/spa-checklist-pop-image`;
   const wordUrl = `/api/documents/${id}/word?layout=2026-10-13-agent-acceptance-3&salesperson=${encodeURIComponent(sale.salesperson_name || "")}`;
   const wordFilename = downloadFilename(documentNames[doc.document_type], "docx", currentSaleContent);
   const canDownloadWord = team.role === "owner" || team.isDemo;
@@ -46,7 +45,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
 
   if (isSpaChecklist) return <div className="page letter-wrap">
     <div className="page-header no-print booking-page-header"><div><p className="eyebrow">{sale.sale_reference}</p><h1>SPA Signing Checklist</h1><p className="subtle">The preview, printable PDF and editable Word file all follow the uploaded checklist format.</p></div><div className="form-actions booking-actions"><Link href={`/sales/${sale.id}`} className="button secondary">Back to sale</Link><a href={`${spaPdf}?preview=1#page=1&zoom=85`} target="_blank" rel="noreferrer" className="button secondary">Print / Save PDF</a>{canDownloadWord && <a href={wordUrl} download={wordFilename} className="button secondary">Download Word</a>} {doc.status !== "reviewed" && <form action={review}><button className="button accent">Mark reviewed</button></form>}</div></div>
-    <div className="template-preview spa-app-preview"><p className="template-preview-note no-print">Page 1 is the approved checklist. Page 2 is the uploaded POP.</p><DocumentPreview type={doc.document_type} content={letterContent} popImageUrl={spaPopImage}/></div>
+    <div className="template-preview spa-app-preview"><p className="template-preview-note no-print">Page 1 is the approved checklist. Page 2 is the POP.</p><DocumentPreview type={doc.document_type} content={letterContent}/></div>
   </div>;
 
   return <div className="page letter-wrap"><div className="page-header no-print"><div><p className="eyebrow">{sale.sale_reference}</p><h1>{documentNames[doc.document_type]}</h1><p className="subtle">Snapshot for {sale.customer_name} · <span className={`badge ${doc.status}`}>{doc.status}</span></p></div><div className="form-actions"><Link href={`/sales/${sale.id}`} className="button secondary">Back to sale</Link>{isPop ? <a href={popPdf} download className="button secondary">Download PDF</a> : <><PrintButton/>{canDownloadWord && (doc.document_type === "ccd_transmittal_letter" ? <a href={wordUrl} download={wordFilename} className="button secondary">Download Word</a> : <WordDownloadLink href={wordUrl} filename={wordFilename}/>)}</>}{doc.status !== "reviewed" && <form action={review}><button className="button accent">Mark reviewed</button></form>}</div></div>{isPop ? <div className="template-preview"><p className="template-preview-note">Print-ready POP using the approved form layout.</p><iframe title="Prospect Offer Proposal Form" className="template-preview-frame" src={`${popPdf}?preview=1#zoom=100`}/></div> : <DocumentPreview type={doc.document_type} content={letterContent}/>}</div>;
