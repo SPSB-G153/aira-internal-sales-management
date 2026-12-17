@@ -100,7 +100,7 @@ const formattedDate=(input:unknown,key?:string)=>{const value=key&&input&&typeof
 const formattedOrdinalDate=(input:unknown)=>{if(typeof input!=="string"||!input)return "—";const parsed=new Date(`${input}T00:00:00`);if(Number.isNaN(parsed.getTime()))return "—";const day=parsed.getDate();const suffix=day%100>=11&&day%100<=13?"th":day%10===1?"st":day%10===2?"nd":day%10===3?"rd":"th";return <>{day}<sup className="ordinal-suffix">{suffix}</sup> {new Intl.DateTimeFormat("en-MY",{month:"long",year:"numeric"}).format(parsed)}</>;};
 const approvalDate=(input:unknown)=>typeof input==="string"&&input?input.split("-").reverse().map((part,index)=>index===2?part.slice(-2):part).join("."):"";
 
-export function DocumentPreview({type,content}:{type:DocumentType;content:Content}){
+export function DocumentPreview({type,content,popImageUrl}:{type:DocumentType;content:Content;popImageUrl?:string}){
   const isAgentLetter=type==="agency_appointment_letter"||type==="agent_commission_letter";
   const previewContent=isAgentLetter||type==="acceptance_letter"?{...content,letter_issued_at:new Date().toLocaleDateString("en-CA",{timeZone:"Asia/Kuala_Lumpur"})}:content;
   const preview=type==="pre_booking_form"?<ProspectOfferForm content={previewContent}/>
@@ -110,7 +110,7 @@ export function DocumentPreview({type,content}:{type:DocumentType;content:Conten
     :type==="agent_commission_letter"?<AgentCommissionLetter content={previewContent}/>
     :type==="rebate_letter"?<RebateLetter content={previewContent}/>
     :type==="inventory_confirmation_letter"?<InventoryConfirmationLetter content={previewContent}/>
-    :type==="spa_signing_checklist"?<SpaSigningChecklist content={previewContent}/>
+    :type==="spa_signing_checklist"?<SpaSigningChecklist content={previewContent} popImageUrl={popImageUrl}/>
     :type==="ccd_transmittal_letter"?<CcdTransmittalLetter content={previewContent}/>
     :<HovpLetterExact content={previewContent}/>;
   return <LetterDateProvider date={value(previewContent,"letter_issued_at","")}>{preview}</LetterDateProvider>;
@@ -118,7 +118,7 @@ export function DocumentPreview({type,content}:{type:DocumentType;content:Conten
 
 const SHOW_CHECKLIST_SIGNATURE_PAGE=false;
 
-function SpaSigningChecklist({content}:{content:Content}){
+function SpaSigningChecklist({content,popImageUrl}:{content:Content;popImageUrl?:string}){
   const price=number(content,"purchase_price");
   const booking=price*.02;
   const inventory=number(content,"inventory_payment_amount")&&!content.inventory_payment_not_required?number(content,"inventory_payment_amount"):0;
@@ -154,7 +154,7 @@ function SpaSigningChecklist({content}:{content:Content}){
       <table className="spa-checklist-table"><thead><tr><th colSpan={5}>SECTION 1 — SPA SIGNING</th></tr><tr><th>No.</th><th>Check Item</th><th>Responsible</th><th>Checked by / Date</th><th>Reviewed by / Date</th></tr></thead><tbody>{rows.map((row,index)=><tr key={index}>{row.map((cell,cellIndex)=><td key={cellIndex}>{cell}</td>)}</tr>)}<tr><th colSpan={2}>Cleared for SPA signing</th><td colSpan={3}>CEO: ____________________ &nbsp;&nbsp; Date: ____________________</td></tr></tbody></table>
       <table className="spa-checklist-table"><thead><tr><th colSpan={5}>SECTION 2 — MEMORANDUM OF TRANSFER / FOREIGNER CONSENT</th></tr><tr><th>No.</th><th>Check Item</th><th>Responsible</th><th>Checked by / Date</th><th>Reviewed by / Date</th></tr></thead><tbody><tr><td>1</td><td>Foreigner Consent Form (Applicable &nbsp;&nbsp; N/Applicable)</td><td>CCD</td><td/><td/></tr><tr><td>2</td><td>MOT (Form 14A)</td><td>CCD</td><td/><td/></tr><tr className="spacer"><td/><td/><td/><td/><td/></tr><tr><th colSpan={2}>Cleared for MOT / Foreigner Consent execution</th><td colSpan={3}>CEO: ____________________ &nbsp;&nbsp; Date: ____________</td></tr></tbody></table>
     </article>
-    {SHOW_CHECKLIST_SIGNATURE_PAGE?<article className="spa-checklist-page spa-checklist-signature-page"><table className="spa-checklist-signatures"><tbody><tr><td><b>Prepared <u>by :</u> Sales Admin</b><span>{preparedDate && <svg viewBox="-2 -2 143 72" width="58" height="29" role="img" aria-label="Kat" style={{marginTop:16}}><path d={katSignaturePath} fill="currentColor" stroke="currentColor" strokeWidth="1.7"/></svg>}</span><u>Date :</u>{preparedDate && <> &nbsp;{preparedDate}</>}</td><td><b>Verified <u>by :</u> Credit Control</b><span/><u>Date :</u></td></tr><tr><td><b>Reviewed <u>by :</u> Senior Manager, Finance</b><span/><u>Date :</u></td><td><b>Reviewed <u>by :</u> Chief Financial Officer</b><span/><u>Date :</u></td></tr></tbody></table><table className="spa-checklist-ceo"><tbody><tr><td><b>Approved for signing: Chief Executive Officer</b><span/><u>Date :</u></td></tr></tbody></table></article>:<ProspectOfferForm content={content}/>}
+    {SHOW_CHECKLIST_SIGNATURE_PAGE?<article className="spa-checklist-page spa-checklist-signature-page"><table className="spa-checklist-signatures"><tbody><tr><td><b>Prepared <u>by :</u> Sales Admin</b><span>{preparedDate && <svg viewBox="-2 -2 143 72" width="58" height="29" role="img" aria-label="Kat" style={{marginTop:16}}><path d={katSignaturePath} fill="currentColor" stroke="currentColor" strokeWidth="1.7"/></svg>}</span><u>Date :</u>{preparedDate && <> &nbsp;{preparedDate}</>}</td><td><b>Verified <u>by :</u> Credit Control</b><span/><u>Date :</u></td></tr><tr><td><b>Reviewed <u>by :</u> Senior Manager, Finance</b><span/><u>Date :</u></td><td><b>Reviewed <u>by :</u> Chief Financial Officer</b><span/><u>Date :</u></td></tr></tbody></table><table className="spa-checklist-ceo"><tbody><tr><td><b>Approved for signing: Chief Executive Officer</b><span/><u>Date :</u></td></tr></tbody></table></article>:popImageUrl?<article className="spa-checklist-page spa-pop-source-page"><img src={popImageUrl} alt="Uploaded Prospect Offer Proposal Form"/></article>:<ProspectOfferForm content={content}/>}
   </div>;
 }
 

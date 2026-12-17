@@ -93,6 +93,7 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
   const input = useRef<HTMLInputElement>(null);
   const namecardInput = useRef<HTMLInputElement>(null);
   const uploadedPopFile = useRef<File | null>(null);
+  const uploadedPopStored = useRef(false);
   const [busy, setBusy] = useState(false);
   const [busySource, setBusySource] = useState<"pop" | "namecard" | null>(null);
   const [reviewSource, setReviewSource] = useState<"POP Form" | "namecard">("POP Form");
@@ -137,7 +138,15 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
     }
     setMessage(`Reading the ${source === "pop" ? "POP Form" : "namecard"}…`);
     try {
-      if(source==="pop")uploadedPopFile.current=file;
+      if(source==="pop"){
+        uploadedPopFile.current=file;uploadedPopStored.current=false;
+        if(saleId){
+          setMessage("Retaining the exact uploaded POP…");
+          const sourceError=await saveUploadedPopSource(saleId,_unitNumber||"");
+          if(sourceError)throw new Error(sourceError);
+        }
+        setMessage("Reading the POP Form…");
+      }
       const endpoint = source === "pop" ? "extract-pop-admin" : "extract-namecard-admin";
       let extracted: Extraction;
       try {
@@ -297,10 +306,12 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
   }
 
   async function saveUploadedPopSource(targetSaleId:string,unitNumber:string){
+    if(uploadedPopStored.current)return null;
     const file=uploadedPopFile.current;if(!file)return null;
     const body=new FormData();body.set("sale_id",targetSaleId);body.set("unit_number",unitNumber);body.set("filename",`Uploaded POP - ${file.name}`);body.set("persist_with_sale","yes");body.set("file",file,file.name);
     const response=await fetch(`${privateReaderUrl()}/save-file`,{method:"POST",body});
     if(!response.ok){const result=await response.json().catch(()=>({}));return result.detail||"The POP details were saved, but the uploaded POP source could not be retained.";}
+    uploadedPopStored.current=true;
     return null;
   }
 
