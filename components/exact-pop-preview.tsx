@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-export function ExactPopPreview({src}:{src:string}){
+export function ExactPdfPagePreview({src,pageNumber=1,label="PDF page"}:{src:string;pageNumber?:number;label?:string}){
   const canvasRef=useRef<HTMLCanvasElement>(null);
   const[status,setStatus]=useState<"loading"|"ready"|"error">("loading");
 
@@ -20,7 +20,7 @@ export function ExactPopPreview({src}:{src:string}){
         const task=pdfjs.getDocument({data:bytes});
         const pdf=await task.promise;
         cleanup=()=>{void task.destroy();};
-        const page=await pdf.getPage(1);
+        const page=await pdf.getPage(pageNumber);
         const viewport=page.getViewport({scale:2});
         const canvas=canvasRef.current;
         if(cancelled||!canvas)return;
@@ -37,11 +37,15 @@ export function ExactPopPreview({src}:{src:string}){
     }
     void render();
     return()=>{cancelled=true;cleanup?.();};
-  },[src]);
+  },[src,pageNumber]);
 
   return <div className="exact-pop-preview">
     {status==="loading"&&<p className="exact-pop-preview-message">Loading exact uploaded POP…</p>}
     {status==="error"&&<p className="exact-pop-preview-message">The exact uploaded POP could not be displayed. Use Print / Save PDF to open it.</p>}
-    <canvas ref={canvasRef} aria-label="Uploaded Prospect Offer Proposal Form" hidden={status!=="ready"}/>
+    <canvas ref={canvasRef} aria-label={label} hidden={status!=="ready"}/>
   </div>;
+}
+
+export function ExactPopPreview({src}:{src:string}){
+  return <ExactPdfPagePreview src={src} label="Uploaded Prospect Offer Proposal Form"/>;
 }
