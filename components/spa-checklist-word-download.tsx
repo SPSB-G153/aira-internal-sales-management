@@ -2,19 +2,21 @@
 
 import { useState } from "react";
 
-export function SpaChecklistWordDownload({wordUrl,popUrl,filename}:{wordUrl:string;popUrl:string;filename:string}){
+export function SpaChecklistWordDownload({wordUrl,popUrl,pdfUrl,filename}:{wordUrl:string;popUrl:string;pdfUrl:string;filename:string}){
   const[busy,setBusy]=useState(false);
   const[error,setError]=useState("");
 
   async function download(){
     try{
       setBusy(true);setError("");
-      const source=await fetch(popUrl,{cache:"no-store"});
-      if(!source.ok)throw new Error("The uploaded POP could not be loaded.");
+      let source=await fetch(popUrl,{cache:"no-store"});
+      let pageNumber=1;
+      if(!source.ok){source=await fetch(pdfUrl,{cache:"no-store"});pageNumber=2;}
+      if(!source.ok)throw new Error("The checklist POP page could not be loaded.");
       const pdfjs=await import("pdfjs-dist/legacy/build/pdf.mjs");
       pdfjs.GlobalWorkerOptions.workerSrc="/pdf.worker.min.mjs";
       const task=pdfjs.getDocument({data:new Uint8Array(await source.arrayBuffer())});
-      const pdf=await task.promise;const page=await pdf.getPage(1);const viewport=page.getViewport({scale:2});
+      const pdf=await task.promise;const page=await pdf.getPage(pageNumber);const viewport=page.getViewport({scale:2});
       const canvas=document.createElement("canvas");canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
       const context=canvas.getContext("2d",{alpha:false});if(!context)throw new Error("The POP preview could not be prepared.");
       await page.render({canvas,canvasContext:context,viewport}).promise;

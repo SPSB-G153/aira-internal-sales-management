@@ -14,7 +14,9 @@ export async function getLatestUploadedEvidence(saleId:string,filenamePrefix:str
   const{data,error}=await db.from("documents").select("content").eq("team_id",team.id).eq("sale_id",saleId).eq("document_type","uploaded_evidence").maybeSingle();
   if(error)throw new Error(error.message);
   const uploads=Array.isArray(data?.content?.uploads)?data.content.uploads as Array<Record<string,unknown>>:[];
-  const wanted=[...uploads].reverse().find(item=>String(item.filename||"").toLowerCase().startsWith(filenamePrefix.toLowerCase()));
+  const newest=[...uploads].reverse();
+  const wanted=newest.find(item=>String(item.filename||"").toLowerCase().startsWith(filenamePrefix.toLowerCase()))
+    ??newest.find(item=>/(^|[\s_.-])(approved[\s_.-]*)?pop([\s_.-]|$)|prospect[\s_.-]*offer[\s_.-]*proposal/i.test(String(item.filename||"")));
   if(!wanted)return null;
   const dataUrl=String(wanted.data_url||"");const match=dataUrl.match(/^data:([^;]+);base64,([\s\S]+)$/);
   if(!match)return null;
