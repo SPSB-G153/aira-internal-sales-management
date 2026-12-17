@@ -1,9 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import JSZip from "jszip";
-import { pdf as renderPdf } from "pdf-to-img";
 import sharp from "sharp";
-import { createChecklistPopPdf } from "./spa-signing-checklist-pdf";
 import type { UploadedEvidence } from "./data/documents";
 
 const text=(content:Record<string,unknown>,key:string,fallback="")=>content[key]==null||content[key]===""?fallback:String(content[key]);
@@ -129,11 +127,8 @@ async function replaceSignaturePageWithPop(zip:JSZip,xml:string,content:Record<s
     const png=new Uint8Array(await sharp(popSource.bytes).png().toBuffer());
     await addPage(png,1);
   }else{
-    const popPdf=await createChecklistPopPdf(content,popSource);const document=await renderPdf(Buffer.from(popPdf),{scale:1.65,format:"png"});
-    try{
-      for(let page=1;page<=document.length;page++)await addPage(await document.getPage(page),page);
-    }finally{await document.destroy();}
-    }
+    throw new Error("A rendered image of the uploaded POP is required for the Word checklist.");
+  }
   const relFile=zip.file("word/_rels/document.xml.rels");if(!relFile)throw new Error("SPA checklist relationships are incomplete.");
   let relationships=await relFile.async("string");
   relationships=relationships.replace("</Relationships>",paragraphs.map((_item,index)=>`<Relationship Id="rIdUploadedPop${index+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/uploaded-pop-${index+1}.png"/>`).join("")+"</Relationships>");
