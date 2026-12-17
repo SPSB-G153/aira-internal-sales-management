@@ -3,6 +3,7 @@ import path from "node:path";
 import JSZip from "jszip";
 import sharp from "sharp";
 import type { UploadedEvidence } from "./data/documents";
+import { katSignaturePath } from "./spa-prepared-signature";
 
 const text=(content:Record<string,unknown>,key:string,fallback="")=>content[key]==null||content[key]===""?fallback:String(content[key]);
 const amount=(value:unknown)=>typeof value==="number"?new Intl.NumberFormat("en-MY",{maximumFractionDigits:0}).format(value):"";
@@ -77,6 +78,24 @@ function preserveApprovedSideIndent(xml:string){
   return xml.replace(/<w:pgMar\b[^>]*\/>/g,margin=>margin
     .replace(/w:left="\d+"/, 'w:left="720"')
     .replace(/w:right="\d+"/, 'w:right="720"'));
+}
+
+function katSignatureRun(index:number){
+  const cx=270000,cy=132000;
+  return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${8800+index}" name="Kat signature ${index}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="Kat signature"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rIdKatSignature"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+}
+
+async function embedKatSignatures(zip:JSZip,xml:string){
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 139 68"><path d="${katSignaturePath}" fill="#000"/></svg>`;
+  zip.file("word/media/kat-signature.png",await sharp(Buffer.from(svg)).png().toBuffer());
+  const relFile=zip.file("word/_rels/document.xml.rels");if(!relFile)throw new Error("SPA checklist relationships are incomplete.");
+  let relationships=await relFile.async("string");
+  if(!relationships.includes('Id="rIdKatSignature"'))relationships=relationships.replace("</Relationships>",'<Relationship Id="rIdKatSignature" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/kat-signature.png"/></Relationships>');
+  zip.file("word/_rels/document.xml.rels",relationships);
+  const typesFile=zip.file("[Content_Types].xml");if(typesFile){let types=await typesFile.async("string");if(!types.includes('Extension="png"'))types=types.replace("</Types>",'<Default Extension="png" ContentType="image/png"/></Types>');zip.file("[Content_Types].xml",types);}
+  let signatureIndex=0;
+  return xml.replace(/<w:r>(<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)<w:t>Kat(\/Mila)?<\/w:t><\/w:r>/g,
+    (_run,properties:string,suffix?:string)=>katSignatureRun(++signatureIndex)+(suffix?`<w:r>${properties}<w:t>${suffix}</w:t></w:r>`:""));
 }
 
 function fillPreparedSignature(xml: string, date: string) {
@@ -162,11 +181,8 @@ export async function createSpaSigningChecklistWord(content:Record<string,unknow
   xml=updateDatedRow(xml,"Prospect Offer Proposal Form","Prospect Offer Proposal Form DD",displayDate(content.purchase_proposal_approved_at));
   xml=updateDatedRow(xml,"Offer To Purchase issued","Offer To Purchase issued",offerDate);
   xml=updateDatedRow(xml,"Notice of Acceptance issued","Notice of Acceptance issued",noticeDate);
-  // Keep Mila in the template font and style only Katherine's initials.
-  xml=xml.replace(/<w:r>(<w:rPr>(?:(?!<\/w:rPr>)[\s\S])*<\/w:rPr>)<w:t>Kat(\/Mila)?<\/w:t><\/w:r>/g,
-    (_run, properties: string, suffix?: string) =>
-      '<w:r><w:rPr><w:rFonts w:ascii="Brush Script MT" w:hAnsi="Brush Script MT" w:cs="Brush Script MT"/><w:b/><w:bCs/><w:sz w:val="22"/><w:szCs w:val="22"/></w:rPr><w:t>Kat</w:t></w:r>'
-      + (suffix ? '<w:r>' + properties + '<w:t>' + suffix + '</w:t></w:r>' : ""));
+  // Keep Mila in the approved font and replace only Kat with the saved signature artwork.
+  xml=await embedKatSignatures(zip,xml);
   xml=preserveApprovedSideIndent(xml);
   if(SHOW_SIGNATURE_PAGE)xml=fillPreparedSignature(xml,text(content,"prepared_signature_date"));
   else xml=await replaceSignaturePageWithPop(zip,xml,content,popSource);
