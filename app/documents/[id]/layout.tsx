@@ -5,7 +5,7 @@ import { regenerateDocumentToday } from "@/lib/actions/documents";
 export default async function DocumentLayout({ children, params }: { children: ReactNode; params: Promise<{ id: string }> }) {
   const { id } = await params;
   const document = await getDocument(id);
-  const isGeneratedLetter = document.document_type !== "booking_form" && document.document_type !== "pre_booking_form";
+  const isGeneratedLetter = !["booking_form", "pre_booking_form", "spa_signing_checklist"].includes(document.document_type);
   const regenerate = regenerateDocumentToday.bind(null, id, document.sale_id);
 
   return <>
