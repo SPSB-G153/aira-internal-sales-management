@@ -80,6 +80,15 @@ export async function createSpaSigningChecklistPdf(content:Record<string,unknown
   datedLine(longDate(content.purchase_proposal_approved_at),212,500,118);
   datedLine(offerDate,176,440,154);
   datedLine(longDate(content.notice_issued_at),189,420,141);
+  const checkedBySignature=(baseline:number,sharedWithMila=false)=>{
+    page.drawRectangle({x:403,y:baseline-2,width:sharedWithMila?43:25,height:14,color:rgb(1,1,1)});
+    page.drawSvgPath(katSignaturePath,{x:404,y:baseline+10.5,scale:.15,color:ink,borderColor:ink,borderWidth:1.1});
+    if(sharedWithMila)page.drawText("/Mila",{x:426,y:baseline,size:9.96,font,color:ink});
+  };
+  checkedBySignature(463.15);
+  checkedBySignature(443.11);
+  checkedBySignature(423.19);
+  checkedBySignature(400.51,true);
   const preparedDate = text(content,"prepared_signature_date");
   if (SHOW_SIGNATURE_PAGE&&preparedDate) {
     const signoffPage = pdf.getPage(1);
