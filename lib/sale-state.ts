@@ -45,19 +45,19 @@ export function saleDisplayStatus(sale: Sale) {
   if (sale.vacant_possession_delivered_at) return { label: "Vacant Possession Delivered", className: "confirmed" };
   if (sale.mot_registered_at) return { label: "MOT Registered", className: "confirmed" };
   if (sale.mot_registration_submitted_at) return { label: "MOT Registration Pending", className: "generated" };
-  if (sale.spa_developer_executed_at) return { label: "SPA Fully Executed", className: "confirmed" };
-  if (sale.spa_sent_to_developer_at) return { label: "Developer Execution Pending", className: "generated" };
   if (sale.spa_signed_at) {
     if (!hasRecordedBalanceDeposit(sale)) return { label: "SPA Signed - 8% Pending", className: "draft" };
+    if (!sale.spa_developer_executed_at) return { label: "Executed SPA / MOT Pending", className: "draft" };
     if (requiresForeignConsent(sale) && !sale.foreign_consent_received_at) return { label: "Foreign Consent Pending", className: "draft" };
-    if (sale.balance_purchase_price_received_at) return { label: "Purchase Price Settled", className: "confirmed" };
     const inventoryIncluded=sale.inventory_payment_not_required||sale.inventory_payment_reference==="Included in selling price";
     if (sale.inventory_required && !inventoryIncluded && !sale.inventory_payment_received_at) return { label: "Inventory Payment Pending", className: "draft" };
-    return { label: "10% Completed", className: "confirmed" };
+    if (!sale.balance_purchase_price_received_at) return { label: "90% Balance Pending", className: "draft" };
+    return { label: "Clearance Letter Pending", className: "draft" };
   }
-  if (sale.spa_signing_scheduled_at) return { label: "SPA Signing Scheduled", className: "generated" };
+  if (sale.spa_sent_to_developer_at) return { label: "Developer Execution Pending", className: "generated" };
+  if (sale.spa_signing_scheduled_at) return { label: "SPA Signing Pending", className: "draft" };
   if (sale.notice_issued_at) {
-    return { label: "Notice Issued", className: "generated" };
+    return { label: "SPA Signing Pending", className: "draft" };
   }
   if (sale.status === "confirmed" && hasRecordedBookingPayment(sale) && sale.payment_method === "cheque") return { label: "Pending 2% Clearance", className: "draft" };
   if (sale.status === "booking_draft") return { label: "Booking Draft", className: "draft" };
