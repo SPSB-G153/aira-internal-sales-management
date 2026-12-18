@@ -221,9 +221,8 @@ const agencyAppointmentDocument=(children:(Paragraph|Table)[],fullLogo:Uint8Arra
 const hovpDocument=(children:(Paragraph|Table)[],fullLogo:Uint8Array,airaLogo:Uint8Array)=>new Document({
   styles:{default:{document:{run:{font:"Helvetica",size:20},paragraph:{spacing:{line:260,after:0}}}}},
   sections:[{
-    properties:{titlePage:true,page:{size:{width:11906,height:16838},margin:{top:1220,right:1440,bottom:700,left:1440,header:720,footer:360}}},
-    headers:{first:hovpHeader(airaLogo,fullLogo),default:hovpHeader(airaLogo,fullLogo)},
-    footers:{first:acceptanceFirstFooter(),default:pageNumberFooter()},
+    properties:{page:{size:{width:11906,height:16838},margin:{top:1440,right:1440,bottom:1440,left:1440,header:708,footer:708}}},
+    headers:{default:hovpHeader(airaLogo,fullLogo)},
     children,
   }]
 });

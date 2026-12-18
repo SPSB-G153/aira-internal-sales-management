@@ -323,7 +323,7 @@ function HovpLetterExact({content}:{content:Content}){
   const salespersonDesignation=value(content,"salesperson_designation","");
   const salespersonMobile=value(content,"salesperson_mobile","");
   const salespersonEmail=value(content,"salesperson_email","");
-  const hovpDate=value(content,"hovp_date","");
+  const hovpDate=value(content,"hovp_date",value(content,"letter_issued_at",""));
   return <div className="hovp-exact">
     <article className="letter source-letter hovp-letter hovp-sheet">
       <HovpHead/>
@@ -347,7 +347,6 @@ function HovpLetterExact({content}:{content:Content}){
       <p>Thank you.</p>
       <p>Yours faithfully,<br/>For and behalf SELANGOR PROPERTIES SDN. BHD.</p>
       <ApprovalSignature content={content} hideCopy templateSignatory/>
-      <CompanyFooter/><LetterPageNumber page={1}/>
     </article>
     <article className="letter source-letter hovp-sheet hovp-ack-sheet">
       <HovpHead/>
@@ -362,7 +361,6 @@ function HovpLetterExact({content}:{content:Content}){
         <div className="hovp-ack-signature-row"><div className="hovp-ack-field"><dt>NRIC/Passport No.</dt><i>:</i><dd>{value(content,"customer_ic","")}</dd></div><div className="hovp-ack-field"><dt>Designation</dt><i>:</i><dd/></div></div>
         <div className="hovp-ack-signature-row"><div className="hovp-ack-field"><dt>Date</dt><i>:</i><dd/></div><div className="hovp-ack-field"><dt>Date</dt><i>:</i><dd/></div></div>
       </div>
-      <LetterPageNumber page={2}/>
     </article>
   </div>;
 }
