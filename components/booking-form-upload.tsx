@@ -258,7 +258,24 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
 
   function updateField(key:string,value:string){
     setDisplayValues(current=>({...current,[key]:value}));
-    setResult(current=>current?{...current,fields:{...current.fields,[key]:value}}:current);
+    setResult(current=>{
+      if(!current)return current;
+      if(key!=="unit_number")return{...current,fields:{...current.fields,[key]:value}};
+      const unit=canonicalUnitNumber(value);
+      const approved=detailsForUnit(unit);
+      return{...current,fields:{
+        ...current.fields,
+        unit_number:unit,
+        ...(approved?{
+          storey_number:storeyForUnit(unit),
+          unit_type:approved.unitType.toUpperCase(),
+          floor_area:String(approved.floorAreaSquareFeet),
+          floor_area_sqm:String(squareFeetToSquareMetres(approved.floorAreaSquareFeet)),
+          car_parking_bay:approved.parkingBay||"",
+          solicitor_name:solicitorForUnit(unit),
+        }:{}),
+      }};
+    });
   }
 
   function displayValue(key:string){
@@ -285,7 +302,13 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
     setBusy(true);setMessage("Reading the Booking Form… The first read may take a few minutes.");setDisplayValues({});setResult(null);
     try{
       const data=await readDocumentInBrowser(file,"extract");
-      const unit=canonicalUnitNumber(String(data.fields?.unit_number||""));
+      const extractedUnit=canonicalUnitNumber(String(data.fields?.unit_number||""));
+      const existingUnit=canonicalUnitNumber(String(existingPurchasers?.unit_number||""));
+      // A reviewed POP unit is authoritative when the Booking Form is added
+      // to the same intake. Never let weaker handwriting OCR shorten or
+      // replace that already-approved unit number.
+      const unit=detailsForUnit(existingUnit)?existingUnit:extractedUnit;
+      const bookingUnitMismatch=Boolean(existingUnit&&extractedUnit&&existingUnit!==extractedUnit);
       const solicitor=solicitorForUnit(unit);
       let savedAdministration: SavedUnitAdministration | null = null;
       let administrationUnavailable = false;
@@ -359,6 +382,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       if(fields.customer_name_3?.trim()||fields.customer_ic_3?.trim())fields.bumi_status_3=isMalayRace(String(fields.customer_race_3||""))?"yes":"no";
       const unitDetails=detailsForUnit(unit);
       let warnings=[...(Array.isArray(data.warnings)?data.warnings:[])];
+      if(bookingUnitMismatch)warnings.push(`The Booking Form unit (${extractedUnit}) did not match the reviewed POP unit (${existingUnit}); the reviewed POP unit is used.`);
       if (administrationUnavailable) warnings.push("Saved sales personnel and agent details could not be loaded. You can still review the Booking Form.");
       if(String(fields.customer_address||"").trim())warnings=warnings.filter(warning=>!/(?:address field is empty|address is not filled|address.*should be filled|address.*(?:joined|one (?:complete )?line|single line))/i.test(warning));
       if (!fields.customer_name_3?.trim() && !fields.customer_ic_3?.trim()) {
@@ -367,6 +391,7 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
       if (fields.purchase_price?.trim()) {
         warnings = warnings.filter(warning => !/purchase price.*(?:blank|not (?:found|verified)|unreadable|could not)/i.test(warning));
       }
+      if(!String(fields.customer_phone||"").trim()&&!String(fields.customer_email||"").trim())warnings.push("The purchaser mobile number and email were not read. Check the labelled contact row before continuing.");
       const approvedStorey=storeyForUnit(unit);
       const extractedStorey=String(fields.storey_number||"").trim();
       if(approvedStorey){

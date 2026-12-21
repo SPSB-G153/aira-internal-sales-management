@@ -126,6 +126,33 @@ function mergeCroppedWords(page:OcrPage,crop:OcrPage,left:number,top:number){
   for(const word of crop.words)page.words.push(relative?{...word,x0:word.x0+left,x1:word.x1+left,y0:word.y0+top,y1:word.y1+top}:word);
 }
 
+async function enhancedAppendixDetail(image:Blob){
+  const bitmap=await createImageBitmap(image);
+  const x0=.105,x1=.913,y0=.100,y1=.925;
+  const left=Math.floor(bitmap.width*x0),top=Math.floor(bitmap.height*y0);
+  const width=Math.ceil(bitmap.width*(x1-x0)),height=Math.ceil(bitmap.height*(y1-y0));
+  const scale=2;
+  const canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.floor(width*scale));canvas.height=Math.max(1,Math.floor(height*scale));
+  const context=canvas.getContext("2d");
+  if(!context){bitmap.close();return{blob:image,left,top,scale:1};}
+  context.filter="grayscale(1) contrast(175%)";
+  context.drawImage(bitmap,left,top,width,height,0,0,canvas.width,canvas.height);
+  bitmap.close();
+  const blob=await new Promise<Blob>(resolve=>canvas.toBlob(value=>resolve(value||image),"image/png"));
+  return{blob,left,top,scale};
+}
+
+function unscaleOcrPage(page:OcrPage,scale:number):OcrPage{
+  if(scale===1)return page;
+  return{
+    ...page,
+    width:page.width/scale,
+    height:page.height/scale,
+    words:page.words.map(word=>({text:word.text,x0:word.x0/scale,y0:word.y0/scale,x1:word.x1/scale,y1:word.y1/scale})),
+  };
+}
+
 async function enhancedPopDateRegion(image:Blob){
   const bitmap=await createImageBitmap(image);
   const left=Math.floor(bitmap.width*.04),top=Math.floor(bitmap.height*.30);
@@ -142,17 +169,15 @@ async function readText(file: File,operation=""):Promise<OcrDocument> {
   // service, Vercel AI account, or laptop-specific setup is required.
   let appendixDetail:{page:OcrPage;left:number;top:number}|null=null;
   if(images.length>=5){
-    const image=images[images.length-1];const bitmap=await createImageBitmap(image);
-    const x0=.105,x1=.913,y0=.100,y1=.925;
-    const left=Math.floor(bitmap.width*x0);const top=Math.floor(bitmap.height*y0);const width=Math.ceil(bitmap.width*(x1-x0));const height=Math.ceil(bitmap.height*(y1-y0));bitmap.close();
+    const enhanced=await enhancedAppendixDetail(images[images.length-1]);
     // Run the ruled appendix crop before the general full-page pass. Current
     // Tesseract browser builds can discard rectangle coordinates when a crop
     // follows an earlier full-page recognition on the same page.
     const detailWorker=await createWorker("eng",OEM.LSTM_ONLY);
     try{
       await detailWorker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
-      const result=await detailWorker.recognize(image,{rectangle:{left,top,width,height}},{text:true,tsv:true});
-      appendixDetail={page:pageFromTsv(result.data.text,result.data.tsv),left,top};
+      const result=await detailWorker.recognize(enhanced.blob,{}, {text:true,tsv:true});
+      appendixDetail={page:unscaleOcrPage(pageFromTsv(result.data.text,result.data.tsv),enhanced.scale),left:enhanced.left,top:enhanced.top};
     }finally{await detailWorker.terminate();}
   }
   const worker=await createWorker("eng",OEM.LSTM_ONLY);
