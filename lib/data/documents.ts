@@ -82,6 +82,7 @@ export async function getDocument(id:string){
   );
   if(document.document_type==="spa_signing_checklist"){
     const popApproval = popApprovalFromDocuments(related,(sale as Sale).unit_number);
+    document.content.purchase_proposal_date = popApproval.proposedAt ?? document.content.purchase_proposal_date ?? null;
     document.content.purchase_proposal_approved_at = popApproval.approvedAt ?? verifiedPopApprovalDate ?? document.content.purchase_proposal_approved_at ?? null;
     document.content.purchase_proposal_approved_by = document.content.purchase_proposal_approved_by ?? (sale as Sale).authorised_signatory_name ?? popApproval.approvedBy ?? null;
     document.content.prepared_signature_date = spaPreparedDate((sale as Sale).unit_number, document.generated_at ?? document.created_at);
