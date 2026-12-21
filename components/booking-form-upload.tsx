@@ -8,6 +8,7 @@ import { canonicalUnitNumber, detailsForUnit, squareFeetToSquareMetres, storeyFo
 import { privateReaderUrl } from "@/lib/private-reader";
 import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 import type { SavedUnitAdministration } from "@/lib/actions/sales";
+import { splitAgencyDetails } from "@/lib/agency-details";
 import { purchaserNameWithoutSalutation, salutationFromPurchaserName } from "@/lib/purchaser-name";
 
 type Extraction={fields:Record<string,string>;warnings:string[];saved_path?:string;cached?:boolean};
@@ -326,7 +327,33 @@ export function BookingFormUpload({documentId,onUseFields,buttonLabel="Upload",e
           administrationUnavailable = true;
         }
       }
-      const fields={...data.fields,unit_number:unit,solicitor_name:data.fields?.solicitor_name||solicitor,...(savedAdministration||{})} as Record<string,string>;
+      const existingAgency=splitAgencyDetails(existingPurchasers?.agent_company);
+      const existingAdministration:SavedUnitAdministration={
+        salesperson_name:String(existingPurchasers?.salesperson_name||""),
+        salesperson_designation:String(existingPurchasers?.salesperson_designation||""),
+        salesperson_mobile:String(existingPurchasers?.salesperson_mobile||""),
+        salesperson_email:String(existingPurchasers?.salesperson_email||""),
+        agent_company:existingAgency.company,
+        agent_name:String(existingPurchasers?.agent_name||existingAgency.agent_name||""),
+        agent_designation:String(existingPurchasers?.agent_designation||existingAgency.agent_designation||""),
+        agent_mobile:String(existingPurchasers?.agent_mobile||existingAgency.agent_mobile||""),
+        agent_email:String(existingPurchasers?.agent_email||existingAgency.agent_email||""),
+        agent_address:String(existingPurchasers?.agent_address||existingAgency.address||""),
+      };
+      const nonBlank=(source:SavedUnitAdministration|null)=>source
+        ?Object.fromEntries(Object.entries(source).filter(([,value])=>String(value||"").trim()))
+        :{};
+      // The POP may have been reviewed only moments before the Booking Form,
+      // before its async save is visible to the unit lookup. Preserve those
+      // same-session administration fields and use the database as fallback;
+      // the Booking Form must never blank an already-confirmed POP/agency.
+      const fields={
+        ...data.fields,
+        unit_number:unit,
+        solicitor_name:data.fields?.solicitor_name||solicitor,
+        ...nonBlank(savedAdministration),
+        ...nonBlank(existingAdministration),
+      } as Record<string,string>;
       const extractedCompany=/company/i.test(String(data.fields?.purchaser_type||""));
       // Saved purchaser details are already verified by the user. Never let a
       // later handwriting pass replace them with weaker OCR (especially email,
