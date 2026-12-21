@@ -25,8 +25,8 @@ function isoDate(dayValue: string, monthValue: string, yearValue: string) {
 
 function receiptDate(text: string) {
   const datePatterns = [
-    /\b([0-3]?[0-9OQIl|])\s*[\/\.\-]\s*([01]?[0-9OQIl|])\s*[\/\.\-]\s*((?:20)?[0-9OQIl|]{2,4})\b/g,
-    /\b([0-3][0-9OQIl|])\s+([01][0-9OQIl|])\s+((?:20)?[0-9OQIl|]{2,4})\b/g,
+    /(?<!\d)([0-3]?[0-9OQIl|])\s*[\/\.\-]\s*([01]?[0-9OQIl|])\s*[\/\.\-]\s*((?:20)?[0-9OQIl|]{2,4})(?!\d)/g,
+    /(?<!\d)([0-3][0-9OQIl|])\s+([01][0-9OQIl|])\s+((?:20)?[0-9OQIl|]{2,4})(?!\d)/g,
   ];
   for (const pattern of datePatterns) {
     for (const match of text.matchAll(pattern)) {
@@ -35,7 +35,7 @@ function receiptDate(text: string) {
     }
   }
   // Some cheque date boxes are read without separators (DDMMYYYY).
-  for (const match of text.matchAll(/\b([0-3][0-9])([01][0-9])((?:20)[0-9]{2})\b/g)) {
+  for (const match of text.matchAll(/(?<!\d)([0-3][0-9])([01][0-9])((?:20)[0-9]{2})(?!\d)/g)) {
     const parsed = isoDate(match[1], match[2], match[3]);
     if (parsed) return parsed;
   }
@@ -65,7 +65,9 @@ function receiptReference(text: string, amountValues: number[], dateValue: strin
   const transaction = text.match(/(?:RECEIPT|REFERENCE|REF|TRANSACTION|TRX)\s*(?:NO\.?|NUMBER|NOMBOR|ID)?\s*[:#.-]?\s*([A-Z0-9OQIl|_-]{4,20})/i);
   if (transaction) {
     const value = transaction[1].replace(/[^A-Z0-9_-]/gi, "").toUpperCase();
-    if (value.length >= 4) return value;
+    // OCR can join a printed label to an unrelated word (for example
+    // "REFERENCE ERRED"). A payment reference must contain a digit.
+    if (value.length >= 4 && /\d/.test(value)) return value;
   }
 
   const excluded = new Set(amountValues.map(value => String(Math.round(value))));
@@ -74,7 +76,7 @@ function receiptReference(text: string, amountValues: number[], dateValue: strin
     excluded.add(`${year}${month}${day}`);
     excluded.add(`${day}${month}${year}`);
   }
-  const candidates = [...text.matchAll(/\b[0-9OQIl|][0-9OQIl| -]{3,13}[0-9OQIl|]\b/g)]
+  const candidates = [...text.matchAll(/(?<!\d)[0-9OQIl|][0-9OQIl| -]{3,13}[0-9OQIl|](?!\d)/g)]
     .map(match => compactNumber(match[0]))
     .filter(value => value.length >= 5 && value.length <= 10 && !excluded.has(value));
   // Printed cheque numbers are commonly six digits. Prefer them over long
@@ -85,7 +87,9 @@ function receiptReference(text: string, amountValues: number[], dateValue: strin
 export function parsePaymentReceipt(text: string): PaymentReceiptFields {
   const amounts = amountsFrom(text);
   const saleDate = receiptDate(text);
-  const paymentMethod = /\b(?:cheque|check|cek)\b/i.test(text)
+  const paymentReference = receiptReference(text, amounts, saleDate);
+  const chequeLayout = Boolean(paymentReference && /^\d{6}$/.test(paymentReference) && /\b(?:bank|account\s+payee|or\s+bearer|bayar|ringgit\s+malaysia)\b/i.test(text));
+  const paymentMethod = /\b(?:cheque|check|cek)\b/i.test(text) || chequeLayout
     ? "cheque"
     : /\b(?:transfer|duitnow|ibg|instant transfer)\b/i.test(text)
       ? "bank_transfer"
@@ -96,6 +100,6 @@ export function parsePaymentReceipt(text: string): PaymentReceiptFields {
     booking_fee: amounts.length ? Math.max(...amounts).toFixed(2) : "",
     sale_date: saleDate,
     payment_method: paymentMethod,
-    payment_reference: receiptReference(text, amounts, saleDate),
+    payment_reference: paymentReference,
   };
 }

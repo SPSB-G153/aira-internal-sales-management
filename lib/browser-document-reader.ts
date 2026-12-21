@@ -163,6 +163,26 @@ async function enhancedPopDateRegion(image:Blob){
   return await new Promise<Blob>(resolve=>canvas.toBlob(blob=>resolve(blob||image),"image/png"));
 }
 
+async function enhancedReceiptRegion(image:Blob){
+  const bitmap=await createImageBitmap(image);
+  const sample=document.createElement("canvas");sample.width=bitmap.width;sample.height=bitmap.height;
+  const sampleContext=sample.getContext("2d",{willReadFrequently:true});
+  if(!sampleContext){bitmap.close();return image;}
+  sampleContext.drawImage(bitmap,0,0);
+  const pixels=sampleContext.getImageData(0,0,sample.width,sample.height).data;
+  const step=4;const rowScores:number[]=[];
+  for(let y=0;y<sample.height;y+=step){let dark=0;for(let x=0;x<sample.width;x+=step){const offset=(y*sample.width+x)*4;const luminance=(pixels[offset]+pixels[offset+1]+pixels[offset+2])/3;if(luminance<225)dark+=1;}rowScores.push(dark);}
+  const threshold=Math.max(5,Math.floor((sample.width/step)*.018));
+  const dense=rowScores.map((score,index)=>score>=threshold?index:-1).filter(index=>index>=0);
+  const top=dense.length?Math.max(0,(dense[0]*step)-Math.floor(sample.height*.04)):0;
+  const bottom=dense.length?Math.min(sample.height,((dense[dense.length-1]+1)*step)+Math.floor(sample.height*.04)):sample.height;
+  const height=Math.max(1,bottom-top);const scale=2.2;
+  const canvas=document.createElement("canvas");canvas.width=Math.max(1,Math.floor(bitmap.width*scale));canvas.height=Math.max(1,Math.floor(height*scale));
+  const context=canvas.getContext("2d");if(!context){bitmap.close();return image;}
+  context.filter="grayscale(1) contrast(185%)";context.drawImage(bitmap,0,top,bitmap.width,height,0,0,canvas.width,canvas.height);bitmap.close();
+  return await new Promise<Blob>(resolve=>canvas.toBlob(blob=>resolve(blob||image),"image/png"));
+}
+
 async function readText(file: File,operation=""):Promise<OcrDocument> {
   const images=await imagesFrom(file);const {createWorker,OEM,PSM}=await import("tesseract.js");
   // Runs in the browser and caches its small OCR model there. No localhost
@@ -188,6 +208,16 @@ async function readText(file: File,operation=""):Promise<OcrDocument> {
     if(operation==="extract-booking-fee")await worker.setParameters({tessedit_pageseg_mode:PSM.SPARSE_TEXT});
     const pages:OcrPage[]=[];
     for(const image of images){const result=await worker.recognize(image,{}, {text:true,tsv:true});pages.push(pageFromTsv(result.data.text,result.data.tsv));}
+    if(operation==="extract-booking-fee"){
+      // Scanned cheques often occupy only a narrow band of an otherwise blank
+      // A4 page. Crop the dense content and enlarge it before a second OCR pass
+      // so handwritten amount/date boxes are not reduced to stray fragments.
+      for(let index=0;index<Math.min(images.length,3);index+=1){
+        const enhanced=await enhancedReceiptRegion(images[index]);
+        const retry=await worker.recognize(enhanced,{}, {text:true});
+        pages[index].text=`${pages[index].text}\n${retry.data.text}`;
+      }
+    }
     if(operation==="extract-pop-admin"&&pages[0]){
       const currentText=pages.map(page=>page.text).join("\n");
       const currentProposal=popProposalDate(currentText),currentApproval=popApprovalDate(currentText,currentProposal);

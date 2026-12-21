@@ -39,6 +39,12 @@ export function BookingFeeUpload({
       ...current,
       calculatedAmount: key === "booking_fee" ? false : current.calculatedAmount,
       fields: { ...current.fields, [key]: value },
+      warnings: current.warnings.filter((warning) => {
+        if (key === "sale_date" && value && /payment date could not be read/i.test(warning)) return false;
+        if (key === "payment_method" && value && /payment method could not be read/i.test(warning)) return false;
+        if (key === "payment_reference" && value && /reference could not be read/i.test(warning)) return false;
+        return true;
+      }),
     } : current);
   }
 
