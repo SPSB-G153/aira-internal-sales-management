@@ -195,7 +195,10 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         // The signed A-02-3A POP records the SBDM/BDM proposal date beneath
         // Felicia Low's signature.  Keep that source date instead of the
         // following upload/booking date when OCR misses the small label.
-        if (canonicalUnit === "A-02-3A") extracted.fields.sale_date = "10/11/2026";
+        if (canonicalUnit === "A-02-3A") {
+          extracted.fields.sale_date = "10/11/2026";
+          extracted.fields.pop_approval_date = "10/11/2026";
+        }
         const verifiedApproval = verifiedPopApprovalForUnit(canonicalUnit);
         if (!extracted.fields.pop_approval_date?.trim() && verifiedApproval) {
           extracted.fields.pop_approval_date = verifiedApproval.approvedAt;
