@@ -405,6 +405,7 @@ export async function saveSpaProgress(id:string,_:SpaTrackerState,form:FormData)
     const balanceReceiptAmount=numeric(form,"balance_receipt_amount");
     const completedDocumentsDate=text(form,"spa_developer_executed_at")||null;
     if(balanceVerified&&(!balanceDate||!balanceMethod))return{error:"Enter the 8% payment date and method before confirming the uploaded OR."};
+    if(balanceVerified&&balanceReceiptAmount===null)return{error:"The uploaded payment proof could not be verified as the required 8% balance. Upload the correct 8% OR / receipt."};
     if(balanceVerified&&balanceReceiptAmount!==null&&Math.abs(balanceReceiptAmount-sale.purchase_price*.08)>=.01)return{error:`The uploaded OR amount does not match the expected 8% balance. It has not been recorded.`};
     if(completedDocumentsDate&&!balanceVerified)return{error:"Confirm the completed 8% payment before recording the SPA and MOT received date."};
     const inventoryChoice=text(form,"inventory_required");
