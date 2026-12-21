@@ -45,6 +45,11 @@ async function updateSaleIgnoringUnavailableTrackerColumns(id:string,values:Part
   }
   throw new Error("Could not save the SPA tracker after checking the available database fields.");
 }
+async function removeInactiveRebateLetter(db:Awaited<ReturnType<typeof createClient>>,teamId:string,sale:Sale){
+  if(Number(sale.rebate_amount||0)>0)return;
+  const{error}=await db.from("documents").delete().eq("team_id",teamId).eq("sale_id",sale.id).eq("document_type","rebate_letter");
+  if(error)throw error;
+}
 export async function findSavedAgentDetails(company:string,agentName=""):Promise<SavedAgentDetails|null>{
   const wanted=normalizeCompany(company);
   if(!wanted)return null;
@@ -224,6 +229,7 @@ export async function saveSale(_:FormState,form:FormData):Promise<FormState>{
       const rows=types.map(document_type=>({team_id:team.id,user_id:user?.id??null,sale_id:sale.id,document_type,content:{...buildDocumentSnapshot(sale,document_type),...(document_type==="booking_form"?{booking_source:"manual"}:{})},status:"generated",generated_at:generationDateFor(document_type)}));
       const{error}=await db.from("documents").upsert(rows,{onConflict:"sale_id,document_type"});if(error)throw error;
     }
+    await removeInactiveRebateLetter(db,team.id,sale);
     if(hasExternalAgent(sale)){
       const{data:agentLetter,error:agentLetterError}=await db.from("documents").select("id").eq("team_id",team.id).eq("sale_id",sale.id).eq("document_type","agent_commission_letter").maybeSingle();
       if(agentLetterError)throw agentLetterError;
@@ -266,6 +272,7 @@ export async function savePopAdminDetails(id:string,fields:Record<string,string>
       if(hasExternalAgent(updated))for(const document_type of ["agency_appointment_letter","agent_commission_letter"] as const)if(!(documents??[]).some(document=>document.document_type===document_type))rows.push({team_id:team.id,user_id:user?.id??null,sale_id:id,document_type,content:buildDocumentSnapshot(updated,document_type),status:"generated",generated_at:new Date().toISOString()});
       if(rows.length){const{error}=await db.from("documents").upsert(rows,{onConflict:"sale_id,document_type"});if(error)throw error;}
     }
+    await removeInactiveRebateLetter(db,team.id,updated);
     await saveSignedPopDate(db,team.id,user?.id??null,id,clean("pop_approval_date"),clean("sale_date"));
     const{data:agentLetters,error:agentLetterError}=hasExternalAgent(updated)?await db.from("documents").select("id,document_type").eq("team_id",team.id).eq("sale_id",id).in("document_type",["agency_appointment_letter","agent_commission_letter"]):{data:null,error:null};
     if(agentLetterError)throw agentLetterError;
@@ -415,6 +422,7 @@ export async function confirmSale(id:string,_:ConfirmState,__form:FormData):Prom
     const generatedAt=new Date().toISOString();
     const rows=types.map(document_type=>({team_id:team.id,user_id:user?.id??null,sale_id:id,document_type,content:{...buildDocumentSnapshot(sale,document_type),...(document_type==="booking_form"?{booking_source:"manual"}:{})},status:"generated",generated_at:existingDocuments?.find(document=>document.document_type===document_type)?.generated_at||generatedAt}));
     const{error}=await db.from("documents").upsert(rows,{onConflict:"sale_id,document_type"});if(error)throw new Error(error.message);
+    await removeInactiveRebateLetter(db,team.id,sale);
     const noticeDate=malaysiaDate();
     await updateSale(id,{status:"confirmed",...(types.includes("acceptance_letter")&&!sale.notice_issued_at?{notice_issued_at:noticeDate,spa_signing_due_at:addCalendarDays(noticeDate,14)}:{})});
   } catch {

@@ -174,6 +174,7 @@ function parsePop(text: string, fields: Record<string, string>) {
   fields.additional_revenue = money(valueAfter(text, ["Additional Revenue"]));
   fields.repeat_buyer_discount = money(valueAfter(text, ["Repeat Buyer Discount", "Repeat-buyer discount"]));
   fields.rebate_amount = money(valueAfter(text, ["Rebate", "Rebate Amount"]));
+  if (/\bno\s+(?:discounts?\s*(?:,|and)?\s*)?(?:and\s+)?no\s+rebate\b|\bno\s+rebate\b/i.test(text)) fields.rebate_amount = "0";
   fields.sale_date = popProposalDate(text);
   fields.sale_reference = valueAfter(text, ["Reference", "POP Ref", "Booking Reference"]);
   const team = valueAfter(text, ["Team Member Assisting"]);
