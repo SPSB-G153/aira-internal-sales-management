@@ -8,7 +8,7 @@ import { getTeamContext } from "@/lib/tenancy";
 import { DeleteSaleForm } from "@/components/delete-sale-form";
 import { ClearanceLetterUpload } from "@/components/clearance-letter-upload";
 import { agencyCompanyForSale, agencyDetailsForSale, hasExternalAgent } from "@/lib/agency-details";
-import { hasRecordedBookingPayment, requiresForeignConsent, saleDisplayStatus } from "@/lib/sale-state";
+import { hasRecordedBalanceDeposit, hasRecordedBookingPayment, requiresForeignConsent, saleDisplayStatus } from "@/lib/sale-state";
 import { SpaProgressTracker } from "@/components/spa-progress-tracker";
 import { detailsForUnit } from "@/lib/unit-details";
 import { profileForSalesPersonnel } from "@/lib/sales-personnel";
@@ -32,7 +32,7 @@ export default async function SaleDetail({ params, searchParams }: { params: Pro
   const inventoryDocument = allDocs.find((document) => document.document_type === "inventory_confirmation_letter");
   const transmittalDocument = allDocs.find((document) => document.document_type === "ccd_transmittal_letter");
   const transmittalContent = (transmittalDocument?.content ?? {}) as Record<string, unknown>;
-  const balanceUploads = Array.isArray(transmittalContent.ccd_uploaded_items)
+  const balanceUploads = hasRecordedBalanceDeposit(sale) && Array.isArray(transmittalContent.ccd_uploaded_items)
     ? transmittalContent.ccd_uploaded_items.filter((item): item is string => typeof item === "string" && /^SPA Balance 8 Percent\b/i.test(item))
     : [];
   const docs = allDocs.filter((document) =>
