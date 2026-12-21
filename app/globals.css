@@ -559,7 +559,7 @@ h3 { margin:0; font-size:16px; }
 /* The app sidebar reduces the usable content width on ordinary laptops.  Move
    the offer summary below the tracker before it can cover the second tracker
    column or make its inputs look blocked. */
-@media(max-width:1500px){.detail-grid{grid-template-columns:minmax(0,1fr);gap:18px}.detail-grid>aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}}
+@media(max-width:2000px){.detail-grid{grid-template-columns:minmax(0,1fr);gap:18px}.detail-grid>aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}}
 @media(max-width:640px){.detail-grid>aside{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:360px){
   .app-shell { padding-inline:12px; }
