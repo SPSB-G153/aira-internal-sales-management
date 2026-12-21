@@ -51,6 +51,9 @@ h3 { margin:0; font-size:16px; }
 .sale-row small { color:var(--muted); margin-top:4px; }
 .sales-registry-list .sales-list-head,.sales-registry-list .sale-row { grid-template-columns:minmax(220px,1.15fr) minmax(118px,.62fr) minmax(138px,.66fr) minmax(135px,170px) minmax(125px,160px) 14px; }
 .sales-registry-list .sales-list-head>span:nth-child(4) { text-align:center; }
+.sales-sort-link { display:inline-flex; align-items:center; gap:7px; color:inherit; }
+.sales-sort-link:hover,.sales-sort-link:focus-visible { color:var(--gold); }
+.sales-sort-link b { color:var(--gold); font-size:12px; line-height:1; }
 .sales-registry-list .sale-row>.badge { justify-self:center; text-align:center; }
 .sales-personnel-name { font-size:13px; font-weight:400; line-height:1.35; letter-spacing:0; overflow-wrap:anywhere; }
 .sales-personnel-name>span { display:block; }

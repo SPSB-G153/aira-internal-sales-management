@@ -251,8 +251,11 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         };
         const company = extracted.fields.agent_company?.trim();
         if (company) {
-          const savedAgent = await findSavedAgentDetails(company);
-          if (savedAgent) extracted.fields = { ...extracted.fields, ...Object.fromEntries(Object.entries(savedAgent).filter(([,value])=>value?.trim())) };
+          const savedAgent = await findSavedAgentDetails(company, extracted.fields.agent_name || "");
+          if (savedAgent) extracted.fields = {
+            ...extracted.fields,
+            ...Object.fromEntries(Object.entries(savedAgent).filter(([key,value])=>value?.trim()&&!extracted.fields[key]?.trim())),
+          };
         }
       }
       const approvedAgent = approvedAgentDetailsForUnit(extracted.fields.unit_number);

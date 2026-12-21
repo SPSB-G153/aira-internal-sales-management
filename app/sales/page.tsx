@@ -29,16 +29,30 @@ const approvedStatuses = [
 ] as const;
 const statusValue = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
-export default async function SalesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string }> }) {
+export default async function SalesPage({ searchParams }: { searchParams: Promise<{ q?: string; status?: string; sort?: string }> }) {
   const params = await searchParams;
   const results = await getSales(params.q);
   const lastEdited = (sale: (typeof results)[number]) =>
     Date.parse(sale.updated_at ?? sale.created_at);
-  results.sort((a, b) => lastEdited(b) - lastEdited(a) || Date.parse(b.created_at) - Date.parse(a.created_at));
+  const unitDirection = params.sort === "unit_desc" ? -1 : params.sort === "unit_asc" ? 1 : 0;
+  if (unitDirection) results.sort((a, b) => {
+    const unitA = a.unit_number?.trim();
+    const unitB = b.unit_number?.trim();
+    if (!unitA && !unitB) return 0;
+    if (!unitA) return 1;
+    if (!unitB) return -1;
+    return unitDirection * unitA.localeCompare(unitB, undefined, { numeric: true, sensitivity: "base" });
+  });
+  else results.sort((a, b) => lastEdited(b) - lastEdited(a) || Date.parse(b.created_at) - Date.parse(a.created_at));
   const sales = params.status
     ? results.filter((sale) => statusValue(saleDisplayStatus(sale).label) === params.status)
     : results;
   const filtered = Boolean(params.q || params.status);
+  const nextUnitSort = params.sort === "unit_asc" ? "unit_desc" : "unit_asc";
+  const unitSortQuery = new URLSearchParams();
+  if (params.q) unitSortQuery.set("q", params.q);
+  if (params.status) unitSortQuery.set("status", params.status);
+  unitSortQuery.set("sort", nextUnitSort);
 
   return <div className="page">
     <div className="page-header sales-registry-header">
@@ -46,12 +60,13 @@ export default async function SalesPage({ searchParams }: { searchParams: Promis
       <Link className="button accent" href="/sales/new">＋ New sale</Link>
     </div>
     <form className="toolbar sales-search-toolbar">
+      {params.sort && <input type="hidden" name="sort" value={params.sort} />}
       <label className="sales-search-field"><span>Find by unit, purchaser or POP reference</span><input name="q" aria-label="Search by unit number, purchaser, project or POP reference" placeholder="Enter a unit number, e.g. A-G-01" defaultValue={params.q} /></label>
       <label className="sales-status-field"><span>Status</span><select name="status" aria-label="Filter by status" defaultValue={params.status}><option value="">All statuses</option>{approvedStatuses.map((label)=><option key={label} value={statusValue(label)}>{label}</option>)}</select></label>
       <button className="button secondary">Search</button>{filtered && <Link className="button secondary" href="/sales">Clear</Link>}
     </form>
     <div className="results-summary"><strong>{sales.length} {sales.length === 1 ? "sale" : "sales"}</strong>{filtered && <span> matching the current filters</span>}</div>
-    <div className="card sales-list sales-registry-list">{sales.length && <div className="sales-list-head"><span>Purchaser</span><span>Unit / SPA signed date</span><span>Purchase price</span><span>Status</span><span>Sales personnel</span><span /></div>}{sales.length ? sales.map((sale) => {
+    <div className="card sales-list sales-registry-list">{sales.length && <div className="sales-list-head"><span>Purchaser</span><Link className="sales-sort-link" href={`/sales?${unitSortQuery.toString()}`} aria-label={`Sort by unit number ${nextUnitSort==="unit_asc"?"ascending":"descending"}`}>Unit / SPA signed date <b aria-hidden="true">{params.sort==="unit_asc"?"↑":params.sort==="unit_desc"?"↓":"↕"}</b></Link><span>Purchase price</span><span>Status</span><span>Sales personnel</span><span /></div>}{sales.length ? sales.map((sale) => {
       const status = saleDisplayStatus(sale);
       const approvedUnit = detailsForUnit(sale.unit_number || "");
       const unitType = approvedUnit?.unitType || sale.unit_type;

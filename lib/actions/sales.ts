@@ -45,14 +45,36 @@ async function updateSaleIgnoringUnavailableTrackerColumns(id:string,values:Part
   }
   throw new Error("Could not save the SPA tracker after checking the available database fields.");
 }
-export async function findSavedAgentDetails(company:string):Promise<SavedAgentDetails|null>{
+export async function findSavedAgentDetails(company:string,agentName=""):Promise<SavedAgentDetails|null>{
   const wanted=normalizeCompany(company);
   if(!wanted)return null;
-  const matches=(await getSales()).map(sale=>splitAgencyDetails(sale.agent_company)).filter(details=>normalizeCompany(details.company)===wanted&&Boolean(details.agent_name||details.agent_email||details.agent_mobile));
-  const unique=new Map(matches.map(details=>[[details.agent_name,details.agent_email,details.agent_mobile].map(value=>value.trim().toUpperCase()).join("|"),details]));
-  if(unique.size!==1)return null;
-  const details=[...unique.values()][0];
-  return{agent_company:details.company,agent_address:details.address,agent_name:validAgentName(details.agent_name),agent_designation:details.agent_designation,agent_mobile:validAgentMobile(details.agent_mobile),agent_email:details.agent_email};
+  const matches=(await getSales())
+    .map(sale=>({details:splitAgencyDetails(sale.agent_company),edited:Date.parse(sale.updated_at??sale.created_at)}))
+    .filter(({details})=>normalizeCompany(details.company)===wanted)
+    .sort((a,b)=>b.edited-a.edited);
+  if(!matches.length)return null;
+  const requestedName=agentName.trim().toLocaleLowerCase("en-MY");
+  const exactAgent=requestedName
+    ?matches.find(({details})=>details.agent_name.trim().toLocaleLowerCase("en-MY")===requestedName)?.details
+    :undefined;
+  const namedAgents=new Map(matches
+    .filter(({details})=>Boolean(validAgentName(details.agent_name)||details.agent_email||validAgentMobile(details.agent_mobile)))
+    .map(({details})=>[[details.agent_name,details.agent_email,details.agent_mobile].map(value=>value.trim().toUpperCase()).join("|"),details]));
+  // An agency can have several agents. Reuse personal details only when the
+  // same agent is identified (or the agency has one unambiguous contact), but
+  // always reuse the agency's saved company address.
+  const agent=exactAgent??(!requestedName&&namedAgents.size===1?[...namedAgents.values()][0]:null);
+  const companyRecord=matches[0].details;
+  const address=matches.find(({details})=>Boolean(details.address.trim()))?.details.address??"";
+  const saved={
+    agent_company:companyRecord.company,
+    agent_address:address,
+    agent_name:validAgentName(agent?.agent_name??""),
+    agent_designation:agent?.agent_designation??"",
+    agent_mobile:validAgentMobile(agent?.agent_mobile??""),
+    agent_email:agent?.agent_email??"",
+  };
+  return Object.values(saved).some(value=>value.trim())?saved:null;
 }
 export async function findSavedSalespersonDetails(name:string):Promise<SavedSalespersonDetails|null>{
   const wanted=name.trim().toLocaleLowerCase("en-MY");
