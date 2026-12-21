@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readFile } from "fs/promises";
 import path from "path";
-import { getDocument } from "@/lib/data/documents";
+import { getDocument, getLatestUploadedEvidence } from "@/lib/data/documents";
 import { getTeamContext } from "@/lib/tenancy";
 import { createPopPdf } from "@/lib/pop-pdf";
 import { downloadFilename } from "@/lib/download-filename";
@@ -19,6 +19,14 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const document = await getDocument(id);
     if (document.document_type !== "pre_booking_form") return new NextResponse("This export is only available for POP.", { status: 400 });
     const content = document.content;
+    // Reprinting an uploaded approved POP must return the exact signed source,
+    // not rebuild an unsigned copy from the blank template.
+    const uploaded = await getLatestUploadedEvidence(document.sale_id, "Uploaded POP -");
+    if (uploaded && uploaded.contentType === "application/pdf") {
+      const filename=downloadFilename("approved-prospect-offer-proposal-form","pdf",content);
+      const body=uploaded.bytes.buffer.slice(uploaded.bytes.byteOffset,uploaded.bytes.byteOffset+uploaded.bytes.byteLength) as ArrayBuffer;
+      return new NextResponse(body,{headers:{"Content-Type":"application/pdf","Content-Disposition":`inline; filename="${filename}"`,"Cache-Control":"private, no-store"}});
+    }
     const bytes = await createPopPdf(await readFile(path.join(process.cwd(), "public", "templates", "approved-pop.pdf")), {
       agent: text(content, "pop_introduction_agent") || "NOT APPLICABLE",
       spsb: text(content, "pop_introduction_spsb") || "DIRECT SALES",

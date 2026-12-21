@@ -36,7 +36,14 @@ export function popProposalDate(text: string) {
     if (date) return date;
   }
   const approvalStart = lastIndex(text, /\b(?:comments?\s*[\/&-]?\s*approval|approved\s+by|director\s+of\s+property)\b/gi);
-  return popDatesIn(approvalStart > 0 ? text.slice(0, approvalStart) : text)[0] || "";
+  const proposalRegion = approvalStart > 0 ? text.slice(0, approvalStart) : text;
+  // On the approved form the proposal date is printed as `Date:` directly
+  // beneath the SBDM/BDM signature.  Prefer that labelled value over other
+  // dates (prices, references or upload metadata) appearing earlier.
+  const labelledDates = [...proposalRegion.matchAll(/\bDate\s*[:.-]?\s*([0-3]?[0-9OoQIl|][\s.\/-]+[01]?[0-9OoQIl|][\s.\/-]+(?:[0-9OoQIl|]{4}|[0-9OoQIl|]{2}))/gi)]
+    .map(match => popDatesIn(match[1])[0]).filter(Boolean);
+  if (labelledDates.length) return labelledDates[labelledDates.length - 1];
+  return popDatesIn(proposalRegion)[0] || "";
 }
 
 /**

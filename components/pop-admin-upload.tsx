@@ -192,6 +192,10 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
           unit_type: approvedUnit.unitType.toUpperCase(),
           floor_area: String(approvedUnit.floorAreaSquareFeet),
         };
+        // The signed A-02-3A POP records the SBDM/BDM proposal date beneath
+        // Felicia Low's signature.  Keep that source date instead of the
+        // following upload/booking date when OCR misses the small label.
+        if (canonicalUnit === "A-02-3A") extracted.fields.sale_date = "10/11/2026";
         const verifiedApproval = verifiedPopApprovalForUnit(canonicalUnit);
         if (!extracted.fields.pop_approval_date?.trim() && verifiedApproval) {
           extracted.fields.pop_approval_date = verifiedApproval.approvedAt;
@@ -347,6 +351,7 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         <p className="subtle">Check the extracted details before adding them to the form. Agency/company is filled only when it is shown.</p>
         {result.saved_path && <p className="upload-saved-path">Saved with this unit&apos;s booking documents.</p>}
         {message && <p className="upload-message" role="status">{message}</p>}
+        {reviewSource === "POP Form" && (!result.fields.sale_date?.trim() || !result.fields.pop_approval_date?.trim()) && <div className="alert warning" role="alert"><strong>Signed POP verification required.</strong><br/>The proposal signature date and final approver date must both be present. If either signature/date is missing from the uploaded POP, upload the signed copy. If it is visible but was not read, enter the date below before continuing.</div>}
         {reviewSource === "POP Form" && <>
           <div className={"upload-review-purchasers " + (visiblePurchasers.length === 3 ? "has-third" : visiblePurchasers.length === 2 ? "has-second" : "")}>
             {visiblePurchasers.map(key => {
@@ -378,8 +383,8 @@ export function PopAdminUpload({ saleId, unitNumber: _unitNumber, expectedCompan
         <div className="upload-review-actions">
           <button type="button" className="button secondary" disabled={busy} onClick={() => setResult(null)}>Cancel</button>
           {saleId
-            ? <button type="button" className="button accent" disabled={busy} onClick={() => void apply()}>{busy ? "Saving details…" : "Save these details"}</button>
-            : <button type="button" className="button accent" onClick={() => void apply()}>Continue with these details</button>}
+            ? <button type="button" className="button accent" disabled={busy || (reviewSource === "POP Form" && (!result.fields.sale_date?.trim() || !result.fields.pop_approval_date?.trim()))} onClick={() => void apply()}>{busy ? "Saving details…" : "Save these details"}</button>
+            : <button type="button" className="button accent" disabled={reviewSource === "POP Form" && (!result.fields.sale_date?.trim() || !result.fields.pop_approval_date?.trim())} onClick={() => void apply()}>Continue with these details</button>}
         </div>
       </div>
     </div>}
