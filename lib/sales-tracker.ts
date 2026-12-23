@@ -40,7 +40,7 @@ const isPast = (date: string | null, today: string) => Boolean(date && date < to
 export function trackerRow(sale: Sale, today = malaysiaToday()): TrackerRow {
   const base = { id: sale.id, unit: sale.unit_number || "Unit pending", purchaser: purchaserDisplayName(sale) };
   if (!hasRecordedBookingPayment(sale)) return { ...base, currentStage: "Booking pending payment", keyDate: sale.sale_date, nextAction: "Upload 2% payment evidence", status: "Pending", tone: "pending" };
-  if (sale.status === "hovp_ready" || sale.vacant_possession_delivered_at) return { ...base, currentStage: "HOVP issued", keyDate: sale.vacant_possession_delivered_at, nextAction: "Record handover completion", status: "Completed", tone: "completed" };
+  if (sale.status === "hovp_ready" || sale.vacant_possession_delivered_at) return { ...base, currentStage: "Clearance letter uploaded", keyDate: sale.vacant_possession_delivered_at || sale.balance_purchase_price_received_at, nextAction: "Record handover completion", status: "Completed", tone: "completed" };
   if (sale.spa_signed_at) {
     if (!hasRecordedBalanceDeposit(sale)) return { ...base, currentStage: "SPA signed", keyDate: sale.spa_signed_at, nextAction: "Record 8% balance payment", status: "Action Needed", tone: "action" };
     if (requiresForeignConsent(sale) && !sale.foreign_consent_received_at) return { ...base, currentStage: "Foreign consent pending", keyDate: sale.balance_deposit_received_at, nextAction: "Record foreign-consent approval", status: "Action Needed", tone: "action" };

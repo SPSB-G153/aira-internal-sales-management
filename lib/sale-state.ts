@@ -41,7 +41,7 @@ export function saleDisplayStatus(sale: Sale) {
   if ((sale.status === "confirmed" || sale.status === "spa_signed") && !hasRecordedBookingPayment(sale)) {
     return { label: "Pending Payment", className: "draft" };
   }
-  if (sale.status === "hovp_ready") return { label: "HOVP Issued", className: "confirmed" };
+  if (sale.status === "hovp_ready") return { label: "Clearance Letter Uploaded", className: "confirmed" };
   if (sale.vacant_possession_delivered_at) return { label: "Vacant Possession Delivered", className: "confirmed" };
   if (sale.mot_registered_at) return { label: "MOT Registered", className: "confirmed" };
   if (sale.mot_registration_submitted_at) return { label: "MOT Registration Pending", className: "generated" };

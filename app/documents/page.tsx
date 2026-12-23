@@ -17,16 +17,14 @@ export default async function DocumentsPage() {
     "agent_commission_letter",
     "rebate_letter",
     "inventory_confirmation_letter",
-    "hovp_letter",
   ].includes(document.document_type) &&
-    (document.document_type !== "acceptance_letter" || Boolean(salesById.get(document.sale_id) && hasRecordedBookingPayment(salesById.get(document.sale_id)!))) &&
-    (document.document_type !== "hovp_letter" || salesById.get(document.sale_id)?.status === "hovp_ready"));
+    (document.document_type !== "acceptance_letter" || Boolean(salesById.get(document.sale_id) && hasRecordedBookingPayment(salesById.get(document.sale_id)!))));
 
   return <div className="page">
     <div className="page-header"><div>
       <p className="eyebrow">Document register</p>
       <h1>Generated letters, ready to review.</h1>
-      <p className="subtle">Notice of Acceptance, Agency Appointment Letter and Agent&apos;s Fee Arrangement (when an agent is stated), Rebate Letter, Confirmation of Inventories (when applicable) and HOVP Letter.</p>
+      <p className="subtle">Notice of Acceptance, Agency Appointment Letter and Agent&apos;s Fee Arrangement (when an agent is stated), Rebate Letter and Confirmation of Inventories (when applicable).</p>
     </div></div>
     <div className="card sales-list">{docs.length ? docs.map((document) => {
       const sale = salesById.get(document.sale_id);

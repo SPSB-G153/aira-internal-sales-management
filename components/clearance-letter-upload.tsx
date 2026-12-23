@@ -2,7 +2,7 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { generateHovpAfterClearance, recordTransmittalUpload } from "@/lib/actions/sales";
+import { recordClearanceLetterUploaded, recordTransmittalUpload } from "@/lib/actions/sales";
 import { privateReaderUrl } from "@/lib/private-reader";
 
 export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; unitNumber: string }) {
@@ -29,15 +29,15 @@ export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; 
       if (!response.ok) throw new Error(result.detail || "The clearance letter could not be saved.");
       await recordTransmittalUpload(saleId, `Clearance Letter - ${file.name}`);
 
-      setMessage("Clearance letter received. Issuing the HOVP Letter…");
+      setMessage("Clearance letter received. Updating the workflow…");
       startTransition(async () => {
-        const issued = await generateHovpAfterClearance(saleId);
-        if (issued.error) {
-          setError(issued.error);
+        const recorded = await recordClearanceLetterUploaded(saleId);
+        if (recorded.error) {
+          setError(recorded.error);
           setMessage("");
           return;
         }
-        setMessage("Clearance letter received and HOVP Letter issued.");
+        setMessage("Clearance letter uploaded and workflow updated.");
         router.refresh();
       });
     } catch (uploadError) {
@@ -56,7 +56,7 @@ export function ClearanceLetterUpload({ saleId, unitNumber }: { saleId: string; 
       if (file) void upload(file);
     }} />
     <button type="button" className="button accent" disabled={pending} onClick={() => input.current?.click()}>
-      {pending ? "Issuing HOVP…" : "Upload Clearance Letter & issue HOVP"}
+      {pending ? "Saving Clearance Letter…" : "Upload Clearance Letter"}
     </button>
     {message && <p className="upload-message" role="status">{message}</p>}
     {error && <p className="action-error" role="alert">{error}</p>}

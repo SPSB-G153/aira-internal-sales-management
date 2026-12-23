@@ -20,7 +20,7 @@ export const processStages = [
   { key: "verify", number: "02", title: "Booking", owner: "Sales personnel", outcome: "Purchaser proceeds and 2% deposit is paid", evidence: "Booking confirmed", sla: "Within 1 working day" },
   { key: "confirm", number: "03", title: "Documents", owner: "Personal Assistant", outcome: "Notice of Acceptance and any Rebate Letter are issued", evidence: "Booking confirmation and issued letters", sla: "After booking" },
   { key: "review", number: "04", title: "SPA", owner: "Personal Assistant / solicitor", outcome: "SPA execution and handover requirements are completed", evidence: "SPA signed; 90% paid and/or foreign consent completed", sla: "As scheduled" },
-  { key: "complete", number: "05", title: "HOVP", owner: "Personal Assistant", outcome: "HOVP letter is issued and reviewed", evidence: "HOVP letter printed or reviewed", sla: "Before handover" },
+  { key: "complete", number: "05", title: "Clearance", owner: "Personal Assistant", outcome: "Clearance Letter is received and uploaded", evidence: "Uploaded Clearance Letter", sla: "Before handover" },
 ] as const;
 
 export const governanceRules = [
@@ -28,7 +28,7 @@ export const governanceRules = [
   { control: "Maker-checker", rule: "The person entering details should not be the only reviewer.", accountable: "Personal Assistant / manager", proof: "Reviewed statuses" },
   { control: "Minimum evidence", rule: "Identity, contact, unit, salesperson and sale date must be present.", accountable: "Sales executive", proof: "Readiness score" },
   { control: "Financial guardrail", rule: "Earnest deposit cannot exceed the purchase price.", accountable: "Sales personnel", proof: "Integrity score" },
-  { control: "Document sequence", rule: "Issue Notice of Acceptance and any Rebate Letter after booking; issue HOVP only after SPA completion requirements.", accountable: "Personal Assistant", proof: "Letter timestamps" },
+  { control: "Document sequence", rule: "Issue Notice of Acceptance and any Rebate Letter after booking; upload the received Clearance Letter only after SPA completion requirements.", accountable: "Personal Assistant", proof: "Letter timestamps and uploaded supporting document" },
   { control: "Exception escalation", rule: "Scores below 75 or any blocker require correction before completion.", accountable: "Manager", proof: "Exception queue" },
 ] as const;
 
@@ -55,13 +55,13 @@ export function scoreSale(sale: Sale, documents: SaleDocument[]): SaleScore {
   if (!depositValid) blockers.push("Earnest deposit exceeds purchase price");
   const financialIntegrity = [sale.purchase_price > 0, depositValid].filter(Boolean).length * 12.5;
 
-  const generated = new Set(documents.map((doc) => doc.document_type)).size;
-  const reviewed = documents.filter((doc) => doc.status === "reviewed").length;
+  const activeDocuments = documents.filter((doc) => doc.document_type !== "hovp_letter");
+  const generated = new Set(activeDocuments.map((doc) => doc.document_type)).size;
+  const reviewed = activeDocuments.filter((doc) => doc.status === "reviewed").length;
   const initialLetters = (paymentRecorded ? 1 : 0) + (sale.rebate_amount && sale.rebate_amount > 0 ? 1 : 0);
-  const expectedLetters = sale.status === "hovp_ready" ? initialLetters + 1 : initialLetters;
+  const expectedLetters = initialLetters;
   const documentControl = (!isDraft ? 5 : 0) + Math.min(generated, 3) * 4 + Math.min(reviewed, 3) * 8/3;
   if (!isDraft && generated < expectedLetters) blockers.push(`Generate ${expectedLetters - generated} missing letter${expectedLetters - generated === 1 ? "" : "s"}`);
-  if (sale.status === "hovp_ready" && reviewed < expectedLetters) blockers.push(`Review ${expectedLetters - reviewed} letter${expectedLetters - reviewed === 1 ? "" : "s"}`);
 
   const governance = (present(sale.sale_reference) ? 3 : 0) + (present(sale.salesperson_name) ? 3 : 0) + (present(sale.sale_date) ? 2 : 0) + (depositValid ? 2 : 0);
   const total = dataQuality + financialIntegrity + documentControl + governance;
@@ -70,9 +70,9 @@ export function scoreSale(sale: Sale, documents: SaleDocument[]): SaleScore {
   let nextAction = blockers[0] ?? "Complete the draft";
   if (sale.status === "draft" && dataQuality >= 30 && financialIntegrity === 25) { stage = "verify"; nextAction = "Purchaser proceeds: record the 2% deposit and create the booking"; }
   if (sale.status === "booking_draft") { stage = "verify"; nextAction = blockers[0] ?? "Review the details and confirm the booking"; }
-  if (sale.status === "confirmed") { stage = paymentRecorded ? "confirm" : "verify"; nextAction = paymentRecorded ? "Upload the clearance letter when received to issue HOVP" : "Upload the 2% payment receipt to confirm the booking and prepare the Notice of Acceptance"; }
-  if (sale.status === "spa_signed") { stage = paymentRecorded ? "confirm" : "verify"; nextAction = paymentRecorded ? "Upload the clearance letter when received to issue HOVP" : "Upload the 2% payment receipt to confirm the booking and prepare the Notice of Acceptance"; }
-  if (sale.status === "hovp_ready") { stage = "complete"; nextAction = reviewed < expectedLetters ? "Review and print the HOVP letter" : "Handover pack is ready"; }
+  if (sale.status === "confirmed") { stage = paymentRecorded ? "confirm" : "verify"; nextAction = paymentRecorded ? "Complete the SPA and payment workflow" : "Upload the 2% payment receipt to confirm the booking and prepare the Notice of Acceptance"; }
+  if (sale.status === "spa_signed") { stage = paymentRecorded ? "confirm" : "verify"; nextAction = sale.balance_purchase_price_received_at ? "Upload the Clearance Letter when received" : paymentRecorded ? "Complete the SPA and payment workflow" : "Upload the 2% payment receipt to confirm the booking and prepare the Notice of Acceptance"; }
+  if (sale.status === "hovp_ready") { stage = "complete"; nextAction = "Clearance Letter uploaded; handover workflow may proceed"; }
 
   return { total, dataQuality, financialIntegrity, documentControl, governance, stage, stageLabel: processStages.find((item) => item.key === stage)?.title ?? stage, blockers, nextAction };
 }

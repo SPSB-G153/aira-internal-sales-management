@@ -563,22 +563,14 @@ export async function recordTransmittalUpload(id:string,label:string):Promise<vo
     revalidatePath(`/sales/${id}`);revalidatePath(`/documents/${document.id}`);revalidatePath("/documents");
   }catch(error){console.error("Could not add upload to CCD transmittal",error);}
 }
-export async function generateHovp(id:string,_:ConfirmState,__form:FormData):Promise<ConfirmState>{
+export async function recordClearanceLetterUploaded(id:string):Promise<ConfirmState>{
   try {
-    const sale=await getSale(id);if(sale.status!=="confirmed"&&sale.status!=="spa_signed")return{error:"Confirm the booking and upload the clearance letter before issuing the HOVP letter."};
-    if(!sale.balance_purchase_price_received_at)return{error:"Record the remaining purchase-price balance as paid before issuing the HOVP letter."};
-    if(requiresForeignConsent(sale)&&!sale.foreign_consent_received_at)return{error:"Record the foreign-consent approval before issuing the HOVP letter."};
-    const db=await createClient();const[{team},{data:{user}}]=await Promise.all([getTeamContext(),db.auth.getUser()]);
-    const{data:existingHovp,error:existingHovpError}=await db.from("documents").select("generated_at").eq("team_id",team.id).eq("sale_id",id).eq("document_type","hovp_letter").maybeSingle();if(existingHovpError)throw existingHovpError;
-    const generatedAt=existingHovp?.generated_at||new Date().toISOString();
-    const content={...buildDocumentSnapshot(sale,"hovp_letter"),letter_issued_at:generatedAt,hovp_date:malaysiaDate()};
-    const{error}=await db.from("documents").upsert({team_id:team.id,user_id:user?.id??null,sale_id:id,document_type:"hovp_letter",content,status:"generated",generated_at:generatedAt},{onConflict:"sale_id,document_type"});if(error)throw error;
+    const sale=await getSale(id);if(sale.status!=="confirmed"&&sale.status!=="spa_signed"&&sale.status!=="hovp_ready")return{error:"Confirm the booking before uploading the clearance letter."};
+    if(!sale.balance_purchase_price_received_at)return{error:"Record the remaining purchase-price balance as paid before uploading the clearance letter."};
+    if(requiresForeignConsent(sale)&&!sale.foreign_consent_received_at)return{error:"Record the foreign-consent approval before uploading the clearance letter."};
     await updateSale(id,{status:"hovp_ready"});
-  } catch { return {error:"Could not issue the HOVP letter."}; }
+  } catch { return {error:"Could not record the clearance-letter upload."}; }
   revalidatePath(`/sales/${id}`);revalidatePath("/sales");revalidatePath("/documents");revalidatePath("/dashboard");return {};
-}
-export async function generateHovpAfterClearance(id:string):Promise<ConfirmState>{
-  return generateHovp(id,{},new FormData());
 }
 export async function deleteSale(id:string,_:DeleteSaleState,form:FormData):Promise<DeleteSaleState>{
   const confirmationReference=text(form,"confirmation_reference");

@@ -22,6 +22,7 @@ export default async function DocumentPage({ params }: { params: Promise<{ id: s
   const { id } = await params;
   let doc;
   try { doc = await getDocument(id); } catch { return notFound(); }
+  if (doc.document_type === "hovp_letter") return notFound();
   const [sale, team] = await Promise.all([getSale(doc.sale_id), getTeamContext()]);
   const review = markDocumentReviewed.bind(null, id, doc.sale_id);
   const isPop = doc.document_type === "pre_booking_form";
