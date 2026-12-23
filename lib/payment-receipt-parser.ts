@@ -45,7 +45,7 @@ function receiptDate(text: string) {
 function amountsFrom(text: string) {
   const values: number[] = [];
   const patterns = [
-    /(?:\bRM\b|MYR|RINGGIT\s+MALAYSIA|AMOUNT|JUMLAH)\s*[:.-]?\s*(?:(?:RM|MYR)\s*)?([0-9OQIl|][0-9OQIl|,\s]*(?:\.\s*[0-9OQIl|]{2})?)/gi,
+    /(?:\bRM\b|MYR|RINGGIT\s+MALAYSIA|AMOUNT(?:\s*\(\s*RM\s*\))?|TOTAL|JUMLAH)\s*[:.-]?\s*(?:(?:RM|MYR)\s*)?([0-9OQIl|][0-9OQIl|,\s]*(?:\.\s*[0-9OQIl|]{2})?)/gi,
     /\b([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]{2})?)\b/g,
   ];
   for (const pattern of patterns) for (const match of text.matchAll(pattern)) {

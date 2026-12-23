@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState, useMemo, useRef, useState } from "react";
 import { recordTransmittalUpload, saveSpaProgress, type SpaTrackerState } from "@/lib/actions/sales";
+import { readDocumentInBrowser } from "@/lib/browser-document-reader";
 import { privateReaderUrl } from "@/lib/private-reader";
 import { hasRecordedBalanceDeposit, requiresForeignConsent } from "@/lib/sale-state";
 import type { Sale } from "@/lib/types";
@@ -72,25 +73,21 @@ export function SpaProgressTracker({sale,noticeIssuedAt,inventoryLetterId,showUn
       if(kind==="balance"){
         setBalanceProofSaved(true);setBalanceConfirmed(false);setBalanceReceiptReadAttempted(true);setBalanceReceiptAmount(null);setBalanceUploadLabel(label);
         try{
-          const readBody=new FormData();readBody.set("file",file,file.name);
-          const readResponse=await fetch(`${privateReaderUrl()}/extract-booking-fee`,{method:"POST",body:readBody});
-          const readResult=await readResponse.json();
-          if(readResponse.ok){
-            const fields=(readResult.fields||{}) as Record<string,string>;
-            const amount=Number(fields.booking_fee||0);const validAmount=Number.isFinite(amount)&&amount>0?amount:null;setBalanceReceiptAmount(validAmount);
-            if(Math.abs(amount-expectedBalance)<.01){
-              if(fields.sale_date)setBalanceDate(fields.sale_date);
-              if(fields.payment_method)setBalanceMethod(fields.payment_method);
-              if(fields.payment_reference)setBalanceReference(fields.payment_reference);
-              await recordTransmittalUpload(sale.id,label);
-              setUploadMessage("OR saved as proof. The amount matches the expected 8%. Check the extracted details and tick the confirmation below.");
-            }else{
-              setBalanceDate("");setBalanceMethod("");setBalanceReference("");
-              const expectedBookingFee=sale.booking_fee||sale.purchase_price*.02;
-              const isTwoPercent=validAmount!==null&&Math.abs(validAmount-expectedBookingFee)<.01;
-              setUploadMessage(isTwoPercent?`Wrong payment proof: the uploaded amount ${money(validAmount??0)} is the 2% booking payment, not the required 8% balance of ${money(expectedBalance)}. Upload the correct 8% OR / receipt.`:`Amount mismatch: the uploaded amount does not match the required 8% balance of ${money(expectedBalance)}. It was not recorded. Upload the correct 8% OR / receipt.`);
-            }
-          }else{setBalanceDate("");setBalanceMethod("");setBalanceReference("");setUploadMessage("The app could not read the amount automatically from this TT / OR. Enter the amount shown on it below for verification.");}
+          const readResult=await readDocumentInBrowser(file,"extract-booking-fee");
+          const fields=(readResult.fields||{}) as Record<string,string>;
+          const amount=Number(fields.booking_fee||0);const validAmount=Number.isFinite(amount)&&amount>0?amount:null;setBalanceReceiptAmount(validAmount);
+          if(Math.abs(amount-expectedBalance)<.01){
+            if(fields.sale_date)setBalanceDate(fields.sale_date);
+            if(fields.payment_method)setBalanceMethod(fields.payment_method);
+            if(fields.payment_reference)setBalanceReference(fields.payment_reference);
+            await recordTransmittalUpload(sale.id,label);
+            setUploadMessage("OR saved as proof. The amount matches the expected 8%. Check the extracted details and tick the confirmation below.");
+          }else{
+            setBalanceDate("");setBalanceMethod("");setBalanceReference("");
+            const expectedBookingFee=sale.booking_fee||sale.purchase_price*.02;
+            const isTwoPercent=validAmount!==null&&Math.abs(validAmount-expectedBookingFee)<.01;
+            setUploadMessage(isTwoPercent?`Wrong payment proof: the uploaded amount ${money(validAmount??0)} is the 2% booking payment, not the required 8% balance of ${money(expectedBalance)}. Upload the correct 8% OR / receipt.`:`Amount mismatch: the uploaded amount does not match the required 8% balance of ${money(expectedBalance)}. It was not recorded. Upload the correct 8% OR / receipt.`);
+          }
         }catch{
           setBalanceDate("");setBalanceMethod("");setBalanceReference("");setUploadMessage("The app could not read the amount automatically from this TT / OR. Enter the amount shown on it below for verification.");
         }
